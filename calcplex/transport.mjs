@@ -5,11 +5,8 @@
 // rules, and a read-back after every send.
 import { NAMED, PROGRAM_RUNNING, checkCalculator, digest, linkDead, officialFiles, parseFlashApp, parseVariable, refusal, sameVariable } from './core.mjs';
 import { freeRamAgain, readyEach } from './gamesend.mjs';
-import { JB_MARKER, JB_MARKER_TEXT } from './gamesend.mjs';
-import { EVO_PRODUCT_ID as EVO_ID } from '../celink.mjs';
-import { makeEntry } from '../tifiles.mjs';
-import { CELink } from '../celink.mjs';
-import { TYPE, buildFile, parseAppFile, parseFile } from '../tifiles.mjs';
+import { CELink, EVO_PRODUCT_ID } from '../celink.mjs';
+import { TYPE, buildFile, parseFile } from '../tifiles.mjs';
 
 const clashes = (rows, name) => rows.filter(r => r.name === name && NAMED.includes(r.type));
 
@@ -22,6 +19,12 @@ export class CETransport {
   info = null;
   /** Set once the link has died; every later call refuses until a reload. */
   poisoned = false;
+  /**
+   * The USBDevice of the last calculator connect() took as a TI-84 Plus CE
+   * (not another model of its family). Waiting for its OS, a calculator can
+   * no longer say what it is, and sendOS sends only to one that matches this.
+   */
+  identified = null;
 
   async #guard(fn) {
     if (this.poisoned) throw refusal('POISONED', 'Reconnect by unplugging the calculator and reloading this page.');
@@ -52,7 +55,7 @@ export class CETransport {
     // no picker (the popup over a page that just had it). Null when there is
     // not exactly one.
     if (granted) {
-      const devices = (await CELink.granted()).filter(d => d.productId !== EVO_ID);
+      const devices = (await CELink.granted()).filter(d => d.productId !== EVO_PRODUCT_ID);
       if (devices.length !== 1) return null;
       this.link = CELink.fromDevice(devices[0], { appTimeout: APP_TIMEOUT_MS });
     } else
@@ -60,23 +63,32 @@ export class CETransport {
     this.device = this.link.device;
     if ((await CELink.granted()).length !== 1) throw refusal('SEVERAL_CALCULATORS', 'Connect only one TI calculator, then reload and try again.');
     if (beforeOpen) await beforeOpen();
-    const calc = await this.#guard(async () => {
-      await this.link.open();
-      const link = readyEach(this.link);
-      const first = await link.info();
-      if (first.ramFree !== 0) return first;
-      // Free RAM read as 0: read again after a listing, a second 0 is unknown.
-      await link.list();
-      return freeRamAgain(link, first);
-    });
-    this.info = {
-      ...checkCalculator(calc.productName, calc.osVersion, { productNumber: calc.productNumber, usbProductId: this.device?.productId }), home: calc.atHomescreen, ramFree: calc.ramFree, archiveFree: calc.archiveFree,
-      ...(calc.bootVersion ? { boot: calc.bootVersion } : {}),
-      ...(calc.reread ? { reread: true } : {}),
-      // The calculator's language (parameter 0x0006: 9 English, 12 French):
-      // the page presses keys and reads screens only in English.
-      ...(Number.isInteger(calc.language) ? { language: calc.language } : {}),
-    };
+    // A calculator that is refused here is released, so TI Connect CE or
+    // another tab can open it. The link and device stay set: a calculator
+    // waiting for its OS (0x0009) is sent one through this.device.
+    try {
+      const calc = await this.#guard(async () => {
+        await this.link.open();
+        const link = readyEach(this.link);
+        const first = await link.info();
+        if (first.ramFree !== 0) return first;
+        // Free RAM read as 0: read again after a listing, a second 0 is unknown.
+        await link.list();
+        return freeRamAgain(link, first);
+      });
+      this.info = {
+        ...checkCalculator(calc.productName, calc.osVersion, { productNumber: calc.productNumber, usbProductId: this.device?.productId }), home: calc.atHomescreen, ramFree: calc.ramFree, archiveFree: calc.archiveFree,
+        ...(calc.bootVersion ? { boot: calc.bootVersion } : {}),
+        ...(calc.reread ? { reread: true } : {}),
+        // The calculator's language (parameter 0x0006: 9 English, 12 French),
+        // counted with the model and OS.
+        ...(Number.isInteger(calc.language) ? { language: calc.language } : {}),
+      };
+      if (!this.info.family) this.identified = this.device;
+    } catch (err) {
+      await this.link.close().catch(() => {});
+      throw err;
+    }
     return this.info;
   }
 
@@ -179,9 +191,9 @@ export class CETransport {
   }
 
   /**
-   * Whether a program is running on the calculator, before any key is
-   * pressed: then a key could land in that program instead of on the home
-   * screen. A running program refuses a delete with 0x0036 whether or not
+   * Whether a program is running on the calculator, before a send: a running
+   * program refuses it part way.
+   * A running program refuses a delete with 0x0036 whether or not
    * the variable exists (observed on hardware, a TI-Basic program at Input
    * and a shell alike), so this deletes a name the listing just showed is
    * not there. Resolves { running, rows }.
@@ -205,8 +217,8 @@ export class CETransport {
    */
   async sendApp(bytes, { onProgress } = {}) {
     if (!this.info) throw refusal('NOT_CONNECTED', 'Connect and read the OS first.');
-    const { name } = parseFlashApp(bytes);
-    await this.#exchange(link => link.sendApp(parseAppFile(bytes), { onProgress }));
+    const { name, file } = parseFlashApp(bytes);
+    await this.#exchange(link => link.sendApp(file, { onProgress }));
     return { name, sent: true };
   }
 }

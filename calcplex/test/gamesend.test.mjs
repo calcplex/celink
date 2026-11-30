@@ -166,7 +166,7 @@ test('a fresh calculator: libraries first, program last, every variable read bac
   assert.deepEqual(sim.violations, []);
 });
 
-test('observed on hardware: every exchange of a connect and a Send follows its own ready()', async () => {
+test('the sequence that ran on hardware: every exchange of a connect and a Send follows its own ready()', async () => {
   const { sim, link } = await open({ vars: [{ name: 'PUZZLE', type: TYPE.PROTECTED_PROGRAM, data: Uint8Array.of(0, 0) }] });
   const exchanges = () => [VPKT.PARAM_REQ, VPKT.DIR_REQ, VPKT.RTS, VPKT.VAR_REQ, VPKT.MODIF_VAR].reduce((n, type) => n + received(sim, type), 0);
   const pings = () => received(sim, VPKT.PING);

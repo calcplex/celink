@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
-// Derived from libticalcs (tilibs), Copyright (C) the tilibs authors; see CREDITS.md in the celink repository.
+/*
+ * Derived from libticalcs (tilibs; see CREDITS.md in the celink repository),
+ * whose files carry these notices:
+ *   Copyright (C) 1999-2005  Romain Liévin
+ *   Copyright (c) 2005  Benjamin Moody (ROM dumper)
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ * for more details.
+ */
 //
 // A TI-84 Plus CE over WebUSB: its parameters, and listing, sending,
 // receiving and deleting variables and Flash applications. It follows
@@ -41,7 +51,8 @@ const PARAM = Object.freeze({
 // The ids OS 5.3 and 5.8 have been observed answering. libticalcs' get_version
 // also asks for 0x0003, the calculator's unique id, which a web page has no use
 // for, and five display and capability ids no 5.8 unit has been asked for (5.3
-// answered three and refused two). It does not ask for 0x0037, the home-screen flag.
+// answered three and refused two). libticalcs does not ask for 0x0037, the
+// home-screen flag; this does.
 const INFO_PARAMS = [
   PARAM.PRODUCT_NUMBER, PARAM.PRODUCT_NAME, PARAM.HW_VERSION, PARAM.LANGUAGE, PARAM.SUB_LANGUAGE,
   PARAM.DEVICE_TYPE, PARAM.BOOT_VERSION, PARAM.OS_MODE, PARAM.OS_VERSION, PARAM.OS_BUILD,
@@ -195,7 +206,7 @@ export function encodeVirtual(type, data = []) {
 
 // Contents that exactly fill several raw packets end on the full last packet
 // (2030 bytes observed on hardware). libticalcs sends an empty type 4 after it,
-// which has never been tried on a CE.
+// which we have not tried on a CE.
 function rawPacketAt(v, offset, size) {
   const last = v.length - offset <= size;
   return { type: last ? RAW.DATA_LAST : RAW.DATA, data: v.subarray(offset, last ? v.length : offset + size) };
@@ -331,8 +342,8 @@ function versionString(v, build) {
   return build ? `${base}.${String(readBe16(build, 0)).padStart(4, '0')}` : base;
 }
 
-// Attributes are read by id. libticalcs reads them by position, which misreads
-// a row when the calculator marks one invalid.
+// Attributes are read by id, so one marked invalid leaves the others readable
+// (libticalcs reads them by position).
 function listRow({ name, attrs }) {
   const type = sized(attrs, ATTR.TYPE, 4)?.[3] ?? null;
   return {
@@ -540,7 +551,11 @@ export class CELink {
     });
   }
 
-  /** Every variable and application: [{ name, type, typeName, size, archived }]. */
+  /**
+   * Every variable and application: [{ name, type, typeName, size, archived }].
+   * Only the Variable Headers the calculator sends; libticalcs' get_dirlist
+   * also adds Window, RclWindw and TblSet.
+   */
   list() {
     return this.#run('list', async () => {
       await this.#sendVirtual(VPKT.DIR_REQ, DIR_REQUEST);
@@ -752,8 +767,8 @@ export class CELink {
   async #readAck(timeout) {
     let r = await this.#readRaw(timeout);
     if (r.type === RAW.BUF_REQ && r.data.length === 4) {
-      // Allocated as asked, as libticalcs does; #allocate still caps the data per packet.
-      const size = readBe32(r.data, 0);
+      // Capped at 1023 (libticalcs caps at 1024), so any packet within the grant fits #readRaw.
+      const size = Math.min(readBe32(r.data, 0), MAX_RAW_DATA);
       await this.#writeRaw(RAW.BUF_ALLOC, be32(size), timeout);
       this.#allocate(size);
       r = await this.#readRaw(timeout);
@@ -788,7 +803,8 @@ export class CELink {
       const notice = delayed && onBusy ? setTimeout(() => { onBusy(); onBusy = null; }, BUSY_NOTICE_MS) : null;
       let v;
       try {
-        v = await this.#readVirtual(wait);
+        // After a delay, what is left of the deadline (one normal timeout at least).
+        v = await this.#readVirtual(delayed ? Math.max(timeout, Math.ceil(deadline - performance.now())) : wait);
       } finally {
         clearTimeout(notice);
       }
@@ -840,8 +856,9 @@ export class CELink {
         return r;
       }
       // Reads ask for whole USB packets: one until the header is in, then the
-      // rest of the raw packet rounded up. libticalcs reads one packet at a
-      // time; whole-packet reads are what ran on hardware.
+      // rest of the raw packet rounded up. libticables (linux/link_usb1.cc)
+      // reads one wMaxPacketSize packet per transfer; whole-packet reads are
+      // what ran on hardware.
       const packet = this.#in.packetSize;
       const missing = this.#rx.length >= RAW_HEADER ? RAW_HEADER + readBe32(this.#rx, 0) - this.#rx.length : 0;
       const length = Math.max(packet, Math.ceil(missing / packet) * packet);

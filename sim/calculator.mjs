@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
-// Portions derived from libticalcs (tilibs), Copyright (C) the tilibs authors; see CREDITS.md in the celink repository.
+/*
+ * Portions derived from libticalcs (tilibs; see CREDITS.md in the celink
+ * repository), whose files carry these notices:
+ *   Copyright (C) 1999-2005  Romain Liévin
+ *   Copyright (c) 2005  Benjamin Moody (ROM dumper)
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ * for more details.
+ */
 //
 // A simulated TI-84 Plus CE behind the USBDevice interface WebUSB gives the
 // library. It is the test oracle, so it is strict. It does what a CE was
@@ -168,17 +178,8 @@ export class SimulatedCalculator {
     osValid = null,             // (data) => bool: the signature check after an OS transfer; null checks
                                 // only that the image has TI's signature fields
     osTiming = { headerDelay: 15000, eotDelay: 80000 }, // Delay Acknowledgements (us) seen in an emulator
-    runningKeys = 'refuse',     // what a key press meets while a program runs: 'refuse' (0x0036, as a
-                                // send does), 'queue' (taken, never acknowledged) or 'take' (taken and
-                                // acknowledged, as at the home screen, so the program gets it); not
-                                // observed on hardware, so tests try each
-    keyDelayUs = 1000,          // a Delay Acknowledgement before each key's acknowledgement, as
-                                // libticalcs expects one; null for none
     leftovers = [],             // raw packets { type, data } sent before the answer to the next Buffer Size
                                 // Request, as an earlier exchange might leave; never observed on hardware
-    screen = null,              // what a screenshot request gets: 153,600 bytes of RGB565 (little-endian,
-                                // row by row), a function returning them (called at each request), an
-                                // error code to refuse with, or null for a blank white screen; settable
   } = {}) {
     // The USBDevice surface, as observed on a CE.
     this.vendorId = 0x0451;
@@ -221,10 +222,7 @@ export class SimulatedCalculator {
     this.osValid = osValid;
     this.osTiming = osTiming;
     this.osInstalls = [];       // every OS that finished a transfer: { data, valid }
-    this.runningKeys = runningKeys;
-    this.keyDelayUs = keyDelayUs;
     this.leftovers = [...leftovers];
-    this.screen = screen;
     this.vars = new Map();
     for (const v of vars) this._store(v.name, v.type, v.data, !!v.archived, v.version ?? 0);
 
@@ -232,13 +230,6 @@ export class SimulatedCalculator {
     this.clearedHalts = [];     // clearHalt() calls: [direction, endpointNumber]
     this.log = [];              // every raw packet: { dir: 'out' (host to calculator) | 'in', bytes }
     this.commands = [];         // virtual packets received: { type, data }
-    this.keys = [];             // key codes taken, in order
-    this.queuedKeys = [];       // key codes taken while a program ran, never acknowledged
-    this.screenshots = 0;       // screenshot requests answered
-    // (code) => true after a key is taken and before it is acknowledged; true
-    // leaves it unacknowledged (a key that restarts the calculator calls
-    // dropLink() first)
-    this.onKey = null;
     this.wedged = false;        // after an oversize packet; only replug() clears it
     this.freeze = false;        // stops answering, as a hung calculator
     this.disconnected = false;  // reads and writes reject, as a calculator gone from the bus
@@ -268,20 +259,19 @@ export class SimulatedCalculator {
     this._reboot = { key: `${type}:${name}`, early, mode };
   }
 
-  /** Unplug and plug back in: the only thing that clears a wedge. */
   /** Pull the cable: transfers reject until replug(). */
   unplug() {
     this.disconnected = true;
     for (const w of this._waiters.splice(0)) w.reject(domError('NotFoundError', 'The calculator was reset or unplugged.'));
   }
 
+  /** Unplug and plug back in: the only thing that clears a wedge. */
   replug() {
     Object.assign(this, { wedged: false, freeze: false, disconnected: false, _rejectThisWrite: false, _reboot: null });
     this._resetLink();
   }
 
   get(name, type) { return this.vars.get(`${type}:${name}`); }
-
 
   async open() { this.opened = true; }
 
@@ -319,8 +309,9 @@ export class SimulatedCalculator {
     if (b.length === 0) {
       ok = this._zeroLength();
     } else if (this._heldFinal) {
-      // The CE is still inside the previous bulk transfer: these bytes run on
-      // into it, the framing is lost, and the link is dead until replugged.
+      // Modelled on libticalcs' workaround_send, not on a CE: the CE is still
+      // inside the previous bulk transfer, these bytes run on into it, the
+      // framing is lost, and the link is dead until replugged.
       this.wedged = true;
       this._heldFinal = null;
       this._violation('A new transfer followed a final raw packet that filled whole 64-byte USB packets, without the zero-length write that ends it; the calculator stops answering.');
@@ -350,7 +341,6 @@ export class SimulatedCalculator {
       this._serve();
     });
   }
-
 
   _needOpen() { if (!this.opened) throw domError('InvalidStateError', 'The device is not open.'); }
 
@@ -408,7 +398,6 @@ export class SimulatedCalculator {
     if (!this.running) return null;
     if (step === 'rts' || step === 'delete') return SIM_ERR.PROGRAM_RUNNING;
     if (step === 'request') return SIM_ERR.READ_REFUSED;
-    if (step === 'key' && this.runningKeys === 'refuse') return SIM_ERR.PROGRAM_RUNNING;
     return null;
   }
 
@@ -444,9 +433,11 @@ export class SimulatedCalculator {
       case 2: {
         const asked = this._awaitingAlloc;
         if (!asked) return this._violation('A host may send raw packet type 2 only to answer the calculator\'s Buffer Size Request.');
-        if (len !== 4 || readBe32(data, 0) !== asked.size) return this._violation(`The host answered the calculator's Buffer Size Request for ${asked.size} with ${len === 4 ? readBe32(data, 0) : 'a malformed allocation'}.`);
+        // A host grants what was asked, up to the 1023 bytes a raw packet can hold.
+        const granted = Math.min(asked.size, 1023);
+        if (len !== 4 || readBe32(data, 0) !== granted) return this._violation(`The host answered the calculator's Buffer Size Request for ${asked.size} with ${len === 4 ? readBe32(data, 0) : 'a malformed allocation'}.`);
         this._awaitingAlloc = null;
-        this._allocate(asked.size);
+        this._allocate(granted);
         asked.then();
         return true;
       }
@@ -508,7 +499,7 @@ export class SimulatedCalculator {
       this._violation('An empty type 4 followed a single full data packet; the calculator stops answering.');
       return true;
     }
-    this._violation('An empty type 4 ended a multi-packet virtual packet: libticalcs\' framing for an exact fill, never tried on a CE.');
+    this._violation('An empty type 4 ended a multi-packet virtual packet: libticalcs\' framing for an exact fill, not tried here on a CE.');
     return this._acceptData(4, new Uint8Array(0));
   }
 
@@ -585,7 +576,7 @@ export class SimulatedCalculator {
     this._queueFramed(vtype, data);
   }
 
-  /** A Delay Acknowledgement: `d` is microseconds, or the raw payload. */
+  /** A Delay Acknowledgement: `d` is microseconds, or the raw payload (held at most 400,000 us, dusb_cmd.cc's cap). */
   _queueDelay(d) {
     const payload = typeof d === 'number' ? be32(d) : d;
     this._queueFramed(0xBB00, payload, payload.length >= 4 ? Math.min(readBe32(payload, 0), 400000) / 1000 : null);
@@ -648,7 +639,6 @@ export class SimulatedCalculator {
     }
   }
 
-
   _virtual(type, d) {
     this.commands.push({ type, data: d.slice() });
     if (this.freeze || this.intercept?.(type, d)) return;
@@ -676,7 +666,6 @@ export class SimulatedCalculator {
         case 0x000B: return this._rts(d);
         case 0x000C: return this._varRequest(d);
         case 0x0010: return this._delete(d);
-        case 0x0011: return this._execute(d);
         default: return this._queueError(SIM_ERR.UNSUPPORTED);
       }
     } catch (e) {
@@ -795,10 +784,6 @@ export class SimulatedCalculator {
     const r = reader(d);
     const ids = Array.from({ length: r.u16() }, () => r.u16());
     if (r.left !== 0) return this._bad('Parameter Request has trailing bytes.');
-    if (ids.includes(0x0022)) {
-      if (ids.length !== 1) return this._bad('A screenshot is asked for alone, as libticalcs asks for it.');
-      return this._screenshot();
-    }
     const values = this.params();
     const out = [be16(ids.length)];
     for (const id of ids) {
@@ -806,18 +791,6 @@ export class SimulatedCalculator {
       out.push(v === undefined ? [...be16(id), 1] : [...be16(id), 0, ...be16(v.length), ...v]);
     }
     this.queueVirtual(0x0008, concat(...out));
-  }
-
-  // Parameter Data with the one parameter 0x0022: its size field is 16 bits
-  // and cannot hold the frame's 153,600 bytes, so it carries the low half,
-  // as libticalcs' reader allows.
-  _screenshot() {
-    const frame = typeof this.screen === 'function' ? this.screen(this) : this.screen;
-    if (typeof frame === 'number') return this._queueError(frame);
-    const data = frame ?? new Uint8Array(320 * 240 * 2).fill(0xFF);
-    if (!(data instanceof Uint8Array) || data.length !== 320 * 240 * 2) throw new Error('A simulated screen is 153,600 bytes of RGB565.');
-    this.screenshots++;
-    this.queueVirtual(0x0008, concat(be16(1), be16(0x0022), 0, be16(data.length & 0xFFFF), data));
   }
 
   /** Parameter values, in the layout observed on a CE. */
@@ -984,29 +957,6 @@ export class SimulatedCalculator {
     if (!v) return this._queueError(SIM_ERR.NOT_FOUND);
     this._free(v);
     this.vars.delete(`${type}:${name}`);
-    this.queueVirtual(0xAA00, [0x01]);
-  }
-
-
-  /**
-   * Execute (remote control), as libticalcs sends it to a CE: an empty
-   * folder and name, the action, and for a key (action 3) two bytes, the
-   * code big-endian when it fits one byte, little-endian when it does not.
-   * Only keys are taken; a CE acknowledges a program launch and runs nothing
-   * (observed on hardware), which the simulator refuses as unsupported.
-   */
-  _execute(d) {
-    if (d.length !== 5) return this._bad(`An Execute packet for a key holds 5 bytes, not ${d.length}.`);
-    if (d[0] !== 0 || d[1] !== 0) return this._bad('An Execute packet for a key names no folder and no program.');
-    if (d[2] !== 0x03) return this._queueError(SIM_ERR.UNSUPPORTED);
-    const code = d[3] === 0 ? d[4] : d[3] | (d[4] << 8);
-    if (this.running && this.runningKeys !== 'take') {
-      this.queuedKeys.push(code);
-      return;
-    }
-    this.keys.push(code);
-    if (this.onKey?.(code)) return;
-    if (this.keyDelayUs != null) this._queueDelay(this.keyDelayUs);
     this.queueVirtual(0xAA00, [0x01]);
   }
 

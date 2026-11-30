@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
-// Derived from libticalcs and libtifiles (tilibs), Copyright (C) the tilibs authors; see CREDITS.md in the celink repository.
+/*
+ * Derived from libticalcs and libtifiles (tilibs; see CREDITS.md in the celink
+ * repository), whose files carry these notices:
+ *   Copyright (C) 1999-2005  Romain Liévin
+ *   Copyright (c) 2005  Benjamin Moody (ROM dumper)
+ *   Copyright (C) 1999-2005  Romain Lievin
+ *   Copyright (C) 2015  Benjamin Moody
+ *   Copyright (C) 2015  Lionel Debroux
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ * for more details.
+ */
 //
 // Sending TI's operating system to a TI-84 Plus CE: reading an .8eu file
 // (parseOSFile) and libticalcs' send_os_834pce over WebUSB (sendOS). It is
@@ -180,9 +193,19 @@ const VPKT = Object.freeze({
 });
 const MODE_NORMAL = [0x00, 0x03, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x07, 0xD0]; // { 3, 1, 0, 0, 0x07D0 }
 const MODE_BASIC = [0x00, 0x02, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x0F, 0xA0];  // { 2, 1, 0, 0, 0x0FA0 }
-// The parameters read before an OS goes out: product, OS and boot versions, battery.
-const OS_PARAMS = [0x0001, 0x000B, 0x0048, 0x0009, 0x0049, 0x002D];
+// The parameters read before an OS goes out: product number and name, OS and
+// boot versions, battery, and 0x004B, which libticalcs reads as exact_math
+// (nonzero on a TI-83 Premium CE, which also answers product 0x13).
+const OS_PARAMS = [0x0001, 0x0002, 0x000B, 0x0048, 0x0009, 0x0049, 0x002D, 0x004B];
 const CE_PRODUCT_NUMBER = 0x13;
+const CE_USB_PRODUCT_ID = 0xE008;
+// The product names a TI-84 Plus CE reports, and the one its boot code and OS
+// report when its certificate holds no name.
+const CE_NAME = /^TI-84(?:\+| Plus )CE(?: USB)?$/;
+const NO_CERT_NAME = 'NoCertProductName';
+// What a calculator waiting for an OS can still be told apart by: it refuses
+// every parameter, so only its USB descriptors are left.
+const USB_IDENTITY = ['vendorId', 'productId', 'productName', 'deviceVersionMajor', 'deviceVersionMinor', 'deviceVersionSubminor', 'serialNumber'];
 const REQUEST_SIZE = 1024;
 const MAX_RAW_DATA = 1023;
 const CE_MAX_DATA = 1018;
@@ -300,7 +323,8 @@ class OSLink {
   async readAck(timeout) {
     let r = await this.readRaw(timeout);
     if (r.type === RAW.BUF_REQ && r.data.length === 4) {
-      const size = readBe32(r.data, 0);
+      // Capped at 1023 (libticalcs caps at 1024), so any packet within the grant fits readRaw.
+      const size = Math.min(readBe32(r.data, 0), MAX_RAW_DATA);
       await this.writeRaw(RAW.BUF_ALLOC, be32(size), timeout);
       this.allocate(size);
       r = await this.readRaw(timeout);
@@ -326,7 +350,8 @@ class OSLink {
     let deadline = performance.now() + timeout;
     let delayed = false;
     for (;;) {
-      const v = await this.readVirtual(wait);
+      // After a delay, what is left of the deadline (one normal timeout at least).
+      const v = await this.readVirtual(delayed ? Math.max(timeout, Math.ceil(deadline - performance.now())) : wait);
       if (v.type === VPKT.DELAY_ACK) {
         const us = v.data.length >= 4 ? Math.min(readBe32(v.data, 0), DELAY_CAP_US) : DELAY_CAP_US;
         await sleep(Math.floor(us / 1000));
@@ -410,15 +435,20 @@ function osChunk(v) {
  * for the TI-84 Plus CE) and sent byte for byte; the calculator checks the
  * signature itself.
  *
- * `version` and `below` are required, each a.b.c. Nothing is sent unless the
- * file is OS `version`, and the calculator is a TI-84 Plus CE (product 0x13)
- * whose OS is older than `below` and whose battery is not reported low. A
- * calculator waiting for an OS (an earlier send stopped part way) has none to
- * compare: it refuses the normal mode with BOOT_MODE_REFUSAL, and gets the OS
- * as libticalcs sends one, with no questions.
+ * `version` and `below` are required, each a.b.c: a guard so a page sends
+ * only the OS it means to, to the calculators it means to. Nothing is sent
+ * unless the file is OS `version`, and the calculator is a TI-84 Plus CE
+ * (product 0x13, a TI-84 Plus CE's product name, and no exact math) whose OS
+ * is older than `below` and whose battery is not reported low. A calculator
+ * waiting for an OS (an earlier send stopped part way) refuses the normal mode
+ * with BOOT_MODE_REFUSAL and answers no parameters, so it cannot say what it
+ * is. It gets the OS only when `identified` is given and it reports the same
+ * USB descriptors (sameUsbDevice): pass the USBDevice of a calculator already
+ * identified as a TI-84 Plus CE while it ran its OS.
+ *
  * Refusals are CELinkError: BAD_ENTRY, OS_FILE (`fileCode` is parseOSFile's
- * code), OS_VERSION, NOT_A_CE, OS_UNKNOWN, OS_TOO_NEW, BATTERY_LOW, and the
- * open errors (TI84_EVO, OPEN_FAILED, NO_ENDPOINTS).
+ * code), OS_VERSION, NOT_A_CE, NOT_IDENTIFIED, OS_UNKNOWN, OS_TOO_NEW,
+ * BATTERY_LOW, and the open errors (TI84_EVO, OPEN_FAILED, NO_ENDPOINTS).
  *
  * The send is libticalcs' send_os_834pce: the buffer size and the basic mode
  * (2 1 0 0, 0x0FA0), Begin OS Transfer with the size, the OS header (the data
@@ -440,13 +470,13 @@ function osChunk(v) {
  * refused at the header with OS_REFUSED. From 'data' on, the old OS is gone
  * and the calculator waits for an OS: send it again.
  *
- * Options: onProgress(sent, total), onStage(stage), onPacket(dir, bytes),
- * timeout (3000 ms a transfer), osTimeout (30000 ms, for the OS packets and
- * their acknowledgements, which wait on Flash writes), busyTimeout (180000 ms,
- * a reply after the calculator asked for a delay).
+ * Options: identified, onProgress(sent, total), onStage(stage),
+ * onPacket(dir, bytes), timeout (3000 ms a transfer), osTimeout (30000 ms, for
+ * the OS packets and their acknowledgements, which wait on Flash writes),
+ * busyTimeout (180000 ms, a reply after the calculator asked for a delay).
  */
 export async function sendOS(device, bytes, {
-  version, below, onProgress, onStage, onPacket, timeout = 3000, osTimeout = 30000, busyTimeout = 180000,
+  version, below, identified, onProgress, onStage, onPacket, timeout = 3000, osTimeout = 30000, busyTimeout = 180000,
 } = {}) {
   if (!device || typeof device.transferOut !== 'function') throw new CELinkError('NO_DEVICE', 'sendOS() needs the calculator\'s USB device.');
   if (!(bytes instanceof Uint8Array || bytes instanceof ArrayBuffer)) throw new CELinkError('BAD_ENTRY', 'sendOS() needs the bytes of an .8eu file.');
@@ -471,7 +501,7 @@ export async function sendOS(device, bytes, {
   try {
     enter('check');
     await link.open();
-    const info = await check(link, below, refuse);
+    const info = await check(link, below, identified, refuse);
     enter('mode');
     await link.setMode(MODE_BASIC);
     enter('begin');
@@ -517,19 +547,36 @@ export async function sendOS(device, bytes, {
   }
 }
 
+/** Whether `device` reports the same USB descriptors as `identified`. */
+export function sameUsbDevice(device, identified) {
+  return !!device && !!identified && USB_IDENTITY.every(k => device[k] === identified[k]);
+}
+
 // Before an OS goes out: { waitingForOS: true }, or the info of a calculator
 // that passed the checks.
-async function check(link, below, refuse) {
+async function check(link, below, identified, refuse) {
   try {
     await link.setMode(MODE_NORMAL);
   } catch (e) {
-    if (e.code === 'CALC_ERROR' && e.calcError === BOOT_MODE_REFUSAL) return { waitingForOS: true };
-    throw e;
+    if (e.code !== 'CALC_ERROR' || e.calcError !== BOOT_MODE_REFUSAL) throw e;
+    if (!sameUsbDevice(link.device, identified)) {
+      throw refuse('NOT_IDENTIFIED', 'This calculator is waiting for an OS and cannot say which model it is. It gets one only when its USB descriptors match the TI-84 Plus CE given as `identified`.');
+    }
+    return { waitingForOS: true };
   }
   await link.sendVirtual(VPKT.PARAM_REQ, new Uint8Array([0, OS_PARAMS.length, ...OS_PARAMS.flatMap(id => [id >> 8, id & 0xFF])]));
   const info = infoFromParams(parseParams((await link.expect([VPKT.PARAM_DATA], 'params')).data).params);
-  if (info.productNumber !== undefined && info.productNumber !== CE_PRODUCT_NUMBER) {
-    throw refuse('NOT_A_CE', `This calculator is not a TI-84 Plus CE (product 0x${info.productNumber.toString(16)}).`, { info });
+  if (info.productNumber !== CE_PRODUCT_NUMBER) {
+    const product = info.productNumber === undefined ? 'no product number' : `product 0x${info.productNumber.toString(16)}`;
+    throw refuse('NOT_A_CE', `This calculator is not a TI-84 Plus CE (${product}).`, { info });
+  }
+  // As CELink.info(): without parameter 0x0002, the name the USB device gives.
+  const name = info.productName ?? link.device.productName;
+  const named = CE_NAME.test(name ?? '') || (name === NO_CERT_NAME && link.device.productId === CE_USB_PRODUCT_ID);
+  if (!named) throw refuse('NOT_A_CE', `This calculator is not a TI-84 Plus CE (${name ? `it reports ${name}` : 'no product name'}).`, { info });
+  const exactMath = info.params.get(0x004B);
+  if (exactMath?.length === 1 && exactMath[0] !== 0) {
+    throw refuse('NOT_A_CE', 'This calculator is not a TI-84 Plus CE (it reports exact math, as a TI-83 Premium CE does).', { info });
   }
   if (!info.osVersion) throw refuse('OS_UNKNOWN', 'The calculator did not report its OS version.', { info });
   if (compareVersions(info.osVersion, below) >= 0) {

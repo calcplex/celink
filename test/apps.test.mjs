@@ -13,6 +13,7 @@ const TIMEOUTS = { timeout: 1000, streamTimeout: 2000 };
 
 const bytes = (...parts) => Uint8Array.from(parts.flatMap(p => (typeof p === 'number' ? [p] : [...p])));
 const codes = r => r.warnings.map(w => w.code);
+const latin = b => String.fromCharCode(...b);
 // Built by hand, so the calculator can be shown an image parseAppFile would refuse.
 const unchecked = data => ({ entries: [{ name: 'APP', type: TYPE.FLASH_APP, data }] });
 
@@ -73,7 +74,7 @@ test('app file: no embedded name falls back to the header name, with a warning',
 
 test('app file: what is refused, and what is only a warning', () => {
   const data = appImage('A', 200);
-  assert.throws(() => parseFile(appSection({ dataType: 0x23, data: bytes(0x80, 0x0F, be32(4), [1, 2, 3, 4]) })), { code: 'UNSUPPORTED_TYPE', message: /does not send operating systems/ });
+  assert.throws(() => parseFile(appSection({ dataType: 0x23, data: bytes(0x80, 0x0F, be32(4), [1, 2, 3, 4]) })), { code: 'UNSUPPORTED_TYPE', message: /operating system file/ });
   assert.throws(() => parseFile(appSection({ data, hardwareId: 0 })), { code: 'UNSUPPORTED_TYPE', message: /monochrome/ });
   assert.throws(() => parseFile(appSection({ data, deviceType: 0x98 })), { code: 'BAD_FILE', message: /another calculator/ });
   assert.throws(() => parseFile(appSection({ data, dataType: 0x55 })), { code: 'BAD_FILE', message: /data type/ });
@@ -192,9 +193,17 @@ test('an installed application lists, reads back and deletes', async () => {
   assert.equal(got.app.hardwareId, 0x13, 'the CE family\'s product number, as libticalcs gives it');
   // Asks for archived and version; the type as 0x0011 with owner 0x0F.
   assert.equal(hex(lastCommand(sim, VPKT.VAR_REQ)), '00 05 47 4F 54 49 54 00 01 FF FF FF FF 00 02 00 03 00 08 00 01 00 11 00 04 F0 0F 00 24 00 00');
-  const back = parseAppFile(buildAppFile(got));
+  const built = buildAppFile(got);
+  assert.equal(built[16], 5, 'the name length, up to its first NUL');
+  assert.equal(latin(built.subarray(17, 25)), 'GOTIT\0\0\0');
+  const back = parseAppFile(built);
   assert.equal(back.sections[0].hardwareId, 0x13);
   assert.deepEqual(back.entries[0].data, data);
+  // The name from the app's own header, as libtifiles takes it; never an empty one.
+  assert.equal(buildAppFile({ ...got, nameBytes: undefined, name: 'OTHER' })[16], 5);
+  const nameless = appImage('X', 300, { withName: false });
+  assert.throws(() => buildAppFile({ ...got, data: nameless, nameBytes: new Uint8Array(8) }), { code: 'BAD_ENTRY' });
+  assert.equal(latin(buildAppFile({ ...got, data: nameless, nameBytes: undefined, name: 'Cabri' }).subarray(16, 22)), '\x05Cabri');
   await link.deleteApp('GOTIT');
   assert.match(hex(lastCommand(sim, VPKT.MODIF_VAR)), /00 11 00 04 F0 0B 00 24 01 00 00 00 00$/);
   assert.deepEqual(await link.listApps(), []);

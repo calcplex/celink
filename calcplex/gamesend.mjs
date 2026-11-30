@@ -103,11 +103,14 @@ export async function pickCalculator({ usb = globalThis.navigator?.usb } = {}) {
 
 /**
  * `link` with ready() run before each exchange, as it was on every hardware
- * run. That a CE keeps one allocation and mode through a whole job is not
- * verified. A refusal from ready() names the exchange it was readying in
- * `readying`, so an app send's refusal reads in the app's terms. A listing
- * that times out after ready() answered carries `listing: true`: a calculator
- * that goes silent part way through its own listing (core's stalledListing).
+ * run. Readying once held through an uninterrupted pass on three CEs, but
+ * these pages keep the link open across clicks, and idle time, a defragment
+ * wait or a refusal part way through a job are untested; libticalcs' group
+ * receive (backup.cc) readies before each variable too. A refusal from
+ * ready() names the exchange it was readying in `readying`, so an app send's
+ * refusal reads in the app's terms. A listing that times out after ready()
+ * answered carries `listing: true`: a calculator that goes silent part way
+ * through its own listing (core's stalledListing).
  */
 export function readyEach(link) {
   const readied = op => async (...args) => {
@@ -139,7 +142,9 @@ export function readyEach(link) {
  */
 export async function identify(link, { family = false } = {}) {
   const info = await link.info();
-  // The USB id too, so this gate matches the installer's (checkCalculator).
+  // A CE with no name passes on its ids and USB id, as in the installer's
+  // checkCalculator. A named one passes on isCE's prefix, which is looser
+  // than checkCalculator's exact names.
   if (!isCE(info.productName) && !unnamedCE({ ...info, usbProductId: link.device?.productId })
     && !(family && familyCE(info))) {
     const shown = info.productName !== NO_CERT_NAME && info.productName;
@@ -200,7 +205,7 @@ export const JAILBREAKS = [
 // games start with it. A listing cannot show whether a hook is active, so
 // 'prgm' can still be wrong: a RAM reset removes the hook, and so can an
 // older shell opened after the app. Opening the app again restores it.
-// With the installer app on, also where it starts them from prgm: AsmHook2
+// With the installer's popup, also where it starts them from prgm: AsmHook2
 // does that on every route it works on (on v21 too, where the installer's
 // AsmHook2 route leaves AsmHook2 and no A; startRoute then words v21 as v3).
 export const ROUTE_START = { v21: 'A', v3: 'prgm' };
@@ -237,62 +242,6 @@ const READ_REFUSED_WHILE_RUNNING = 0x0006;
 const refusedWhileRunning = err =>
   programRunning(err) || (err?.code === 'CALC_ERROR' && err.calcError === READ_REFUSED_WHILE_RUNNING);
 
-// Known versions of a page's own programs, matched by content: `known` is
-// [{ name, type, versions: [[size, sha256], ...] }], each size the variable's
-// data with its size word (what a listing reports and a read returns) and
-// each sha256 over those same bytes. A listed program is one of them only
-// when its name and type match, its listed size is a known size, and then
-// the bytes it reads back hash to a known version of that size. Nothing
-// else counts: a program a student wrote or changed under the same name
-// never matches.
-
-/**
- * With no I/O: the listed rows worth reading back, as { row, versions }.
- * Name, type and listed size must all match; a row with no listed size
- * never does.
- */
-export function sizeMatches(known, rows) {
-  const out = [];
-  for (const k of Array.isArray(known) ? known : []) {
-    const versions = Array.isArray(k?.versions) ? k.versions : [];
-    for (const row of rows ?? []) {
-      if (row.name !== k.name || row.type !== k.type || row.size == null) continue;
-      if (versions.some(([size]) => size === row.size)) out.push({ row, versions });
-    }
-  }
-  return out;
-}
-
-/**
- * Whether `row` reads back as one of `versions`: its bytes' length and
- * SHA-256 both listed. `link` is readyEach's. A failed read throws.
- */
-export async function versionMatches(link, row, versions) {
-  const { data } = await link.receive(row.name, row.type);
-  const hash = await digest(data);
-  return versions.some(([size, sha256]) => size === data.length && sha256 === hash);
-}
-
-/**
- * The listed rows that are known versions, read back once each:
- * [{ name, type, size, archived }]. A read the calculator refuses (a running
- * program's 0x0006 or 0x0036 included) is "not one of them"; any other error
- * is a link that is gone, and is thrown.
- */
-export async function ownedRows(link, known, rows) {
-  const owned = [];
-  for (const { row, versions } of sizeMatches(known, rows)) {
-    let match = false;
-    try {
-      match = await versionMatches(link, row, versions);
-    } catch (err) {
-      if (err?.code !== 'CALC_ERROR') throw err;
-    }
-    if (match) owned.push({ name: row.name, type: row.type, size: row.size, archived: !!row.archived });
-  }
-  return owned;
-}
-
 const sameVar = (a, b) => a.name === b.name && a.type === b.type;
 
 /** With no I/O: the `owned` entries a new listing still shows, by name, type and size. */
@@ -301,45 +250,11 @@ export function keepOwned(owned, rows) {
 }
 
 /**
- * With no I/O: whether the known program `entry` ({ name, type, versions })
- * is on the calculator as one of its versions: `owned` (ownedRows' answer,
- * kept in step with the listing) has it, and `rows` lists it at that size,
- * a known one. Never by name alone.
- */
-export function ownedHere(owned, entry, rows) {
-  if (!entry || !Array.isArray(entry.versions)) return false;
-  return (owned ?? []).some(o => sameVar(o, entry) && entry.versions.some(([size]) => size === o.size)
-    && (rows ?? []).some(r => sameVar(r, o) && r.size === o.size));
-}
-
-/**
- * After a send: `owned` with each sent variable whose bytes are a known
- * version, only when the send read every variable back (`r.verify` 'full').
- * `entries` are the variables sent (collectEntries), `known` as above.
- */
-export async function ownedAfterSend(owned, r, entries, known) {
-  const out = (owned ?? []).slice();
-  if (r?.verify !== 'full') return out;
-  for (const name of r.sent ?? []) {
-    const e = (entries ?? []).find(x => x.name === name);
-    const k = e && (Array.isArray(known) ? known : []).find(x => sameVar(x, e));
-    if (!k) continue;
-    const hash = await digest(e.data);
-    if (!k.versions.some(([size, sha256]) => size === e.data.length && sha256 === hash)) continue;
-    const at = out.findIndex(o => sameVar(o, e));
-    const entry = { name: e.name, type: e.type, size: e.data.length, archived: (r.archived ?? []).includes(e.name) };
-    if (at < 0) out.push(entry);
-    else out[at] = entry;
-  }
-  return out;
-}
-
-/**
  * After a send that failed and kept the link: `owned` without the names it
  * may have changed. A copy that failed its read-back is still listed, often
- * at the same size, and is not a known version. `names` are the file's own
- * variables. A failure before anything moved leaves the calculator, and
- * `owned`, as they were: no `partial` on the error (the space check), or
+ * at the same size, and is not the copy that was sent. `names` are the
+ * file's own variables. A failure before anything moved leaves the
+ * calculator, and `owned`, as they were: no `partial` on the error (the space check), or
  * nothing sent and nothing removed (the first delete refused, as while a
  * program runs). sendGame deletes every listed variable a file replaces
  * before it sends that file, so a copy it changed is always in one of them.
@@ -350,9 +265,9 @@ export function ownedAfterFailedSend(owned, err, names = []) {
   return (owned ?? []).filter(o => !gone.has(o.name));
 }
 
-/** After deleteGame: `owned` kept in step with its listing, less what it found was not a known version. */
+/** After deleteGame: `owned` kept in step with its listing. */
 export function ownedAfterDelete(owned, r) {
-  return keepOwned(owned, r?.rows).filter(o => !(r?.notOurs ?? []).some(n => sameVar(n, o)));
+  return keepOwned(owned, r?.rows);
 }
 
 /**
@@ -361,14 +276,13 @@ export function ownedAfterDelete(owned, r) {
  * hash is read back once, and only on a route it works on; it counts if it
  * hashes right, or if the calculator refuses the read the way it does while
  * a program runs. Anything else it matched by size is dropped. Any other
- * error during a read means the link is gone, and is thrown. With `own`
- * (known versions, as above), `owned` is ownedRows' answer, one read per
- * size match; without it nothing more is read and `owned` is []. Free RAM
- * read as 0 is read again after the listing (freeRamAgain). A listing that
+ * error during a read means the link is gone, and is thrown. `owned` is
+ * [], where the page's bookkeeping (keepOwned) starts. Free RAM read as 0
+ * is read again after the listing (freeRamAgain). A listing that
  * times out (readyEach's `listing`) carries the calculator's `route`.
  * With `family`, the rest of the TI-84 Plus CE family is taken too (identify).
  */
-export async function inspect(openLink, { own = [], family = false } = {}) {
+export async function inspect(openLink, { family = false } = {}) {
   const link = readyEach(openLink);
   const first = await identify(link, { family });
   const rows = await link.list().catch(err => {
@@ -398,8 +312,7 @@ export async function inspect(openLink, { own = [], family = false } = {}) {
     if (real) tools.push(j.tool);
   }
   if (rows.some(isMarker)) tools.push(JB_MARKER.tool);
-  const owned = Array.isArray(own) && own.length ? await ownedRows(link, own, rows) : [];
-  return { ...calc, tools, rows, owned };
+  return { ...calc, tools, rows, owned: [] };
 }
 
 /**
@@ -593,7 +506,7 @@ export function checkSpace({ space }, { what = 'this game', least = null } = {})
 // `parts` are optional parts in sending order, [{ label, names }]: when the
 // whole send is refused for archive, parts are left out from the end until
 // what is left fits, RAM included. Every file no part names is required. A
-// send refused for RAM is refused as before, and so is one whose required
+// send refused for RAM is refused, and so is one whose required
 // files do not fit, with the required files' figures: under `what` when
 // given (a top-up), otherwise as the game's smallest install (`base` names
 // what it holds), so the refusal names the least archive to free, not the
@@ -821,44 +734,22 @@ export function planDelete(entries, rows = [], { keep = [], saves = [] } = {}) {
 
 /**
  * Delete a game from the calculator over an open link: what planDelete
- * picks from a fresh listing, RAM and archive alike, then list again.
- * With `own` (known versions, as above; [] included) a row is deleted only
- * if `own` has its name and type and it reads back, now, as one of those
- * versions; any other row goes to `notOurs` and stays (a row `own` does not
- * name is never read). A read refused the way a running program refuses is
- * thrown with `runningRead`. Without `own`, by planDelete's rule alone,
- * `saves` included (with `own`, saves are not considered).
- * Resolves { deleted, bytes, rows, notOurs }: the names deleted, their
- * listed size, the listing after, and the rows left alone. A failure part
- * way carries `deleted`, the names already gone. A name the calculator
- * acknowledged and still lists is a READBACK refusal.
+ * picks from a fresh listing, RAM and archive alike, then list again,
+ * by planDelete's rule, `saves` included. Nothing is read back.
+ * Resolves { deleted, bytes, rows }: the names deleted, their listed size
+ * and the listing after. A failure part way carries `deleted`, the names
+ * already gone. A name the calculator acknowledged and still lists is a
+ * READBACK refusal.
  */
-export async function deleteGame(openLink, files, { keep = [], own = null, saves = [] } = {}) {
+export async function deleteGame(openLink, files, { keep = [], saves = [] } = {}) {
   const entries = collectEntries(files);
   const link = readyEach(openLink);
   const before = await link.list();
-  const { remove: picked } = planDelete(entries, before, { keep, saves: own == null ? saves : [] });
-  const deleted = [], notOurs = [];
+  const { remove } = planDelete(entries, before, { keep, saves });
+  const deleted = [];
   let bytes = 0;
   try {
-    let remove = picked;
-    if (own != null) {
-      remove = [];
-      for (const r of picked) {
-        const k = (Array.isArray(own) ? own : []).find(o => sameVar(o, r));
-        let match = false;
-        if (k) {
-          try {
-            match = await versionMatches(link, r, Array.isArray(k.versions) ? k.versions : []);
-          } catch (err) {
-            if (refusedWhileRunning(err)) err.runningRead = true;
-            throw err;
-          }
-        }
-        (match ? remove : notOurs).push(r);
-      }
-    }
-    if (!remove.length) return { deleted, bytes, rows: before, notOurs };
+    if (!remove.length) return { deleted, bytes, rows: before };
     for (const r of remove) {
       await link.delete(r.name, r.type);
       deleted.push(r.name);
@@ -867,7 +758,7 @@ export async function deleteGame(openLink, files, { keep = [], own = null, saves
     const rows = await link.list();
     const left = remove.find(r => rows.some(row => row.name === r.name && row.type === r.type));
     if (left) throw refusal('READBACK', `${left.name} is still on the calculator. Try again.`, { variable: left.name });
-    return { deleted, bytes, rows, notOurs };
+    return { deleted, bytes, rows };
   } catch (err) {
     err.deleted = deleted.slice();
     throw err;

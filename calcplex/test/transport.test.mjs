@@ -51,22 +51,24 @@ function stored(bytes) {
   return { name, type, data, archived, version };
 }
 
-/** Let a send finish, then take the calculator off the link, as a restart would. */
+/** Let a send finish, then stall the IN endpoint, as a 5.8.5 calculator did when it restarted after acknowledging. */
 function restartAfterAck(sim, t) {
   const send = t.link.send.bind(t.link);
   t.link.send = async (...args) => {
     const r = await send(...args);
-    sim.transferIn = async () => ({ status: 'stall', bytesWritten: 0 });
+    sim.transferIn = async () => ({ status: 'stall' });
     return r;
   };
 }
 
 async function withUsb(usb, fn) {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', { value: { usb }, configurable: true, writable: true });
   try {
     return await fn();
   } finally {
-    delete globalThis.navigator;
+    if (before) Object.defineProperty(globalThis, 'navigator', before);
+    else delete globalThis.navigator;
   }
 }
 
@@ -136,6 +138,26 @@ test('connect refuses a model name outside the TI-84 Plus CE family', async () =
   }
 });
 
+test('connect releases a calculator it refuses, so another program can open it', async () => {
+  const cases = [
+    [{ productName: 'TI-84 Plus', invalidParams: [0x0002] }, { code: 'WRONG_MODEL' }],
+    [{ waitingForOS: true }, { code: 'CALC_ERROR', calcError: 0x0009 }],
+  ];
+  for (const [options, refused] of cases) {
+    const sim = new SimulatedCalculator({ os: OS.v3, ...options });
+    await withUsb(picker(sim), async () => {
+      const t = new CETransport();
+      await assert.rejects(t.connect(), refused);
+      assert.equal(sim.claimed, false, refused.code);
+      assert.equal(sim.opened, false, refused.code);
+      // Still known, for an OS send to a calculator waiting for one.
+      assert.equal(t.device, sim);
+      assert.ok(t.link);
+      assert.equal(t.poisoned, false);
+    });
+  }
+});
+
 test('connect takes the rest of the TI-84 Plus CE family on the route a TI-84 Plus CE takes', async () => {
   for (const productName of ['TI-84 Plus CE-T', 'TI-83 Premium CE']) {
     for (const [os, route] of [['native', 'native'], ['v21', 'v21'], ['v3', 'v3']]) {
@@ -179,7 +201,7 @@ test('the v2.1 launcher lands and reads back byte for byte', async () => {
   noViolations(sim);
 });
 
-test('observed on hardware: every exchange runs after its own ready()', async () => {
+test('the sequence that ran on hardware: every exchange runs after its own ready()', async () => {
   const { sim, t } = await connected({ vars: [small('A', TYPE.APPVAR)] });
   const exchanges = () => [VPKT.DIR_REQ, VPKT.RTS, VPKT.VAR_REQ, VPKT.MODIF_VAR].reduce((n, type) => n + received(sim, type), 0);
   const pings = () => received(sim, VPKT.PING);

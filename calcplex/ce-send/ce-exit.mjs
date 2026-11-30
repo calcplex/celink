@@ -13,8 +13,8 @@
 // device list, timed and with the CE pages' connect help on a failed or
 // closed list) and the exit itself. The panel owns the button, the words both
 // calculators share, the counting and the feedback box.
-import { CELink, EVO_PRODUCT_ID } from '../celink.mjs';
-import { TYPE, makeEntry } from '../tifiles.mjs';
+import { CELink, EVO_PRODUCT_ID } from '../../celink.mjs';
+import { TYPE, makeEntry } from '../../tifiles.mjs';
 import { isWindows, isChromeOS } from './core.mjs';
 import * as SC from './sendconnect.mjs';
 
@@ -38,6 +38,7 @@ export function freeName(rows) {
 export async function exitTestMode(link, { log = null } = {}) {
   await link.open();
   try {
+    // A link opened for one short job readies once.
     await link.ready();
     const rows = await link.list();
     const name = freeName(rows);

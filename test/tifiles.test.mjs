@@ -194,6 +194,13 @@ test('built-in names detokenize as libticonv spells them, and typed names tokeni
     for (const typed of [spelled, ...others]) assert.deepEqual(nameToBytes(typed, type), padded(bytes), `${typed} -> bytes`);
   }
   assert.deepEqual([TYPE.WINDOW, TYPE.RCL_WINDOW, TYPE.TABLE_SETUP].map(t => nameToString(new Uint8Array(8), t)), ['Window', 'RclWin', 'TblSet']);
+  // As libticonv: no name bytes of their own, whatever name is given.
+  for (const t of [TYPE.WINDOW, TYPE.RCL_WINDOW, TYPE.TABLE_SETUP]) assert.deepEqual(nameToBytes('Window', t), new Uint8Array(8));
+  // The ID list, a type of its own, by its token both ways.
+  assert.equal(nameToString(padded([0x5D, 0x40]), TYPE.ID_LIST), 'IDList');
+  assert.deepEqual(nameToBytes('IDList', TYPE.ID_LIST), padded([0x5D, 0x40]));
+  // A one-byte name is its own bytes.
+  assert.equal(nameToString(Uint8Array.of(0x5D), TYPE.LIST), ']');
 });
 
 test('a token names only a variable of its own type, where libticonv reads one whatever the type', () => {

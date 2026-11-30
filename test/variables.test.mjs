@@ -99,7 +99,7 @@ test('a parameter is used only at the size libticalcs expects', () => {
 });
 
 
-test('observed on hardware: list() requests size, type and archived', async () => {
+test('taken by a CE: list() requests size, type and archived', async () => {
   const { sim, link } = await connect();
   await link.list();
   assert.equal(hex(lastCommand(sim, VPKT.DIR_REQ)), '00 00 00 03 00 01 00 02 00 03 00 01 00 01 00 01 01');
@@ -134,7 +134,7 @@ test('list() skips a data acknowledgement among the Variable Headers, where libt
 });
 
 
-test('observed on hardware: send() writes the Request to Send, the contents, then an empty End of Transmission', async () => {
+test('taken by a CE: send() writes the Request to Send, the contents, then an empty End of Transmission', async () => {
   const { sim, link } = await connect();
   const progress = [];
   assert.deepEqual(await link.send(hello(), { onProgress: (sent, total) => progress.push([sent, total]) }), { name: 'HELLO', bytes: 7, rebooted: false });
@@ -237,7 +237,7 @@ test('sendFile() sends a group\'s variables in order and stops at the first refu
 });
 
 
-test('observed on hardware: receive() requests archived, version and size, with the type as 0x0011', async () => {
+test('taken by a CE: receive() requests archived, version and size, with the type as 0x0011', async () => {
   const { sim, link } = await connect();
   const e = makeEntry({ name: 'HELLO', type: TYPE.PROGRAM, body: patterned(4000, 9) });
   await link.send(e);
@@ -262,7 +262,7 @@ test('receive() refuses contents shorter than the declared size', async () => {
   await assert.rejects(link.receive('PAD', TYPE.APPVAR), { code: 'PROTOCOL', message: /declared 105 bytes but sent 100/ });
 });
 
-test('observed on hardware: delete() sends Modify Variable with no destination', async () => {
+test('taken by a CE: delete() sends Modify Variable with no destination', async () => {
   const { sim, link } = await connect({ vars: [{ name: 'OLD', type: TYPE.PROGRAM, data: Uint8Array.of(0, 0) }] });
   assert.equal(await link.delete('OLD', TYPE.PROGRAM), undefined);
   assert.equal(sim.get('OLD', TYPE.PROGRAM), undefined);

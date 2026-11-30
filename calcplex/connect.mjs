@@ -84,8 +84,9 @@ export function noUsbKind(nav) {
 }
 
 // TI-Planet's archive entry for OS 5.4.0, the last version where assembly
-// games start from prgm without a jailbreak. The file is never hosted or sent
-// here; the student sends it with TI Connect CE.
+// games start from prgm without a jailbreak. The file is never hosted here:
+// the student downloads it from TI-Planet, and the installer sends it
+// (os540.mjs) or the student sends it with TI Connect CE.
 export const OS_540_URL = 'https://tiplanet.org/forum/archives_voir.php?id=2236014&short=1';
 
 /** Whether to offer the update to OS 5.4.0: only on OS 5.2 and earlier, never on 5.3 or later. */

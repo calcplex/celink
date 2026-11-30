@@ -1,6 +1,18 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
-// Derived from libtifiles and libticonv (tilibs), Copyright (C) the tilibs authors; see CREDITS.md in the celink repository.
+/*
+ * Derived from libtifiles and libticonv (tilibs; see CREDITS.md in the celink
+ * repository), whose files carry these notices:
+ *   Copyright (C) 1999-2005  Romain Lievin
+ *   Copyright (C) 2015  Benjamin Moody
+ *   Copyright (C) 2015  Lionel Debroux
+ *   Copyright (C) 2006-2006 Romain Lievin and Kevin Kofler
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ * for more details.
+ */
 //
 // TI-83 Plus family files: variables (.8xp, .8xv, .8xg, ...) and Flash
 // applications (.8ek). File numbers are little-endian, unlike the USB protocol.
@@ -49,7 +61,10 @@ const TYPE_NAMES = {
 
 const LIST_TYPES = [TYPE.LIST, TYPE.LIST_0D];
 const EQUATION_TYPES = [TYPE.EQUATION, TYPE.NEW_EQUATION];
-/** Variables with fixed names and no name bytes of their own. */
+/**
+ * Variables with fixed names and no name bytes of their own. tilibs is split
+ * on 0x10: libticonv names it RclWin, libticalcs' listing RclWindw.
+ */
 const PERMANENT = { [TYPE.WINDOW]: 'Window', [TYPE.RCL_WINDOW]: 'RclWin', [TYPE.TABLE_SETUP]: 'TblSet' };
 
 const MAGIC = '**TI83F*';
@@ -100,7 +115,11 @@ function latin1(b) {
 // the TI-83 Plus character set. So list token 5D 00 goes as "L₁", and a named
 // list goes without the ⌊ the calculator displays.
 
-/** libticonv's ti83p_charset: TI character code to text. */
+/**
+ * libticonv's ti83p_charset: TI character code to text. 0x1B (exponent E) and
+ * 0xD7 (imaginary i) are libticonv's values, kept so names go on the wire as
+ * tilibs sends them.
+ */
 const CHARSET = [
   '\u0000', 'η', 'u', 'v', 'w', '▶', '↑', '↓',
   '∫', '×', '°', '¸', '·', '⊺', '³', 'F',
@@ -136,8 +155,10 @@ const CHARSET = [
   '_', '_', '_', '_', '_', '_', '_', '_',
 ];
 
-// Text to character code. Several codes share a glyph; like libticonv, a
-// character that is its own code wins, then the lowest code.
+// Text to character code. Several codes share a glyph. As libticonv's
+// ticonv_utf16_to_nonusb does, a character that is its own code wins, then the
+// lowest code; for CE variable names libticonv uses ticonv_utf16_to_ti83p, a
+// hand-written subset that writes '?' for the rest.
 const FROM_CHARSET = new Map();
 CHARSET.forEach((c, i) => { if (i && c === String.fromCharCode(i)) FROM_CHARSET.set(c, i); });
 CHARSET.forEach((c, i) => { if (i && !FROM_CHARSET.has(c)) FROM_CHARSET.set(c, i); });
@@ -181,15 +202,20 @@ function equationName(n) {
   return codesOf('?');
 }
 
-// libticonv reads a token whatever the type, so an app variable named "abc"
-// would go out as GDB99. Here a token names only a variable of its own type.
+// libticonv reads most tokens whatever the type (it checks the type only for
+// Image), so an app variable named "abc" would go out as GDB99. Here a token
+// names only a variable of its own type.
 const TOKEN_TYPES = {
-  0x3C: [TYPE.IMAGE], 0x5C: [TYPE.MATRIX], 0x5D: LIST_TYPES, 0x5E: EQUATION_TYPES,
+  0x3C: [TYPE.IMAGE], 0x5C: [TYPE.MATRIX], 0x5D: [...LIST_TYPES, TYPE.ID_LIST], 0x5E: EQUATION_TYPES,
   0x60: [TYPE.PICTURE], 0x61: [TYPE.GDB], 0xAA: [TYPE.STRING],
 };
 
-/** libticonv's detokenize_varname: raw name bytes to TI character codes. */
+/**
+ * libticonv's detokenize_varname: raw name bytes to TI character codes.
+ * Statistics and window names (tokens 0x62 and 0x63) stay as their raw bytes.
+ */
 function detokenize(b, type) {
+  if (b.length < 2) return [...b];
   const [token, n] = b;
   if (!TOKEN_TYPES[token]?.includes(type)) return [...b];
   switch (token) {
@@ -216,6 +242,7 @@ export function nameToString(nameBytes, type) {
  * subscript or plain digits (L₁ or L1, X₁⊺ or X1T); a named list may keep its ⌊.
  */
 export function nameToBytes(name, type) {
+  if (PERMANENT[type]) return new Uint8Array(8);
   const text = String(name);
   const plain = text.replace(/[₀-₉]/gu, d => String(d.codePointAt(0) - 0x2080)).replace(/⊺/gu, 'T');
   const token = builtInToken(plain, type);
@@ -230,6 +257,7 @@ export function nameToBytes(name, type) {
 function builtInToken(name, type) {
   const token = (re, t) => { const m = re.exec(name); return m && t(m); };
   const nth = d => (+d + 9) % 10; // the inverse of tokenDigit
+  if (type === TYPE.ID_LIST && name === 'IDList') return [0x5D, 0x40];
   if (LIST_TYPES.includes(type)) {
     if (name === 'IDList') return [0x5D, 0x40];
     return token(/^L(\d)$/, m => [0x5D, nth(m[1])]);
@@ -475,7 +503,7 @@ export function parseAppFile(input) {
   const apps = sections.filter(s => s.dataType === TYPE.FLASH_APP);
   const app = apps[0];
   if (!app) {
-    if (sections.some(s => s.dataType === TYPE.OS)) throw new TIFileError('UNSUPPORTED_TYPE', 'This is an operating system file. This library does not send operating systems.');
+    if (sections.some(s => s.dataType === TYPE.OS)) throw new TIFileError('UNSUPPORTED_TYPE', 'This is an operating system file; read it with parseOSFile (celink-os.mjs).');
     throw new TIFileError('BAD_FILE', 'This file holds no application (only a license or certificate).');
   }
   if (app.hardwareId === 0) {
@@ -545,7 +573,13 @@ export function buildAppFile(entry, { hardwareId } = {}) {
   const info = entry.app ?? {};
   const hw = hardwareId ?? info.hardwareId;
   if (!hw) throw new TIFileError('BAD_ENTRY', 'buildAppFile needs a non-zero hardware id.');
-  const name = toBytes(entry.nameBytes ?? new TextEncoder().encode(entry.name)).subarray(0, 8);
+  // As libtifiles: the name in the app's own header when it has one, at most
+  // 8 bytes, its length counted to the first NUL.
+  const embedded = appNameFromData(data);
+  const named = embedded?.length ? embedded : toBytes(entry.nameBytes ?? nameToBytes(entry.name ?? '', TYPE.FLASH_APP));
+  const nul = named.indexOf(0);
+  const name = named.subarray(0, Math.min(nul < 0 ? named.length : nul, 8));
+  if (!name.length) throw new TIFileError('BAD_ENTRY', 'buildAppFile needs an application name.');
   const f = new Uint8Array(APP_HEADER + data.length);
   f.set(codesOf(APP_MAGIC));
   f.set(info.revision ?? [0, 0], 8);

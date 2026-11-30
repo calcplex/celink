@@ -1,12 +1,22 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
-// Portions derived from libticalcs and libtifiles (tilibs), Copyright (C) the tilibs authors; see CREDITS.md in the celink repository.
+/*
+ * Portions derived from libticalcs and libtifiles (tilibs; see CREDITS.md in
+ * the celink repository), whose files carry these notices:
+ *   Copyright (C) 1999-2005  Romain Liévin
+ *   Copyright (C) 1999-2005  Romain Lievin
+ *
+ * This program is distributed in the hope that it will be useful, but
+ * WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY
+ * or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License
+ * for more details.
+ */
 //
 // What the CalcPlex pages share: the install route for each CE OS version,
 // the pinned arTIfiCE release files, the strict file checks that stand in
 // front of the cable, the error wording and the analytics vocabulary.
 import { CALC_ERRORS, LINK_LOST, EVO_PRODUCT_ID } from '../celink.mjs';
-import { APP_MAGIC, TYPE, checksum } from '../tifiles.mjs';
+import { APP_MAGIC, TYPE, checksum, parseAppFile } from '../tifiles.mjs';
 
 /** An Error with a stable `code` for analytics; its message is written for the student. */
 export function refusal(code, message, details = {}) {
@@ -430,7 +440,7 @@ export function startHelpAnswer(route, choice, { os, name, jb, shell: shellName 
   return answer ? answer() : [];
 }
 
-// With the installer app (ce_jb_app): where the fix is the jailbreak, the
+// With the installer's popup: where the fix is the jailbreak, the
 // answer is a button that opens it (the page's own jailbreak button, `button:
 // true`), not a sentence about the installer; ERROR: INVALID on a hook
 // calculator is the hook off, so its button turns it back on, and the keys by
@@ -539,7 +549,8 @@ export function sameVariable(a, b) {
  * A Flash application file (.8ek): 78-byte **TIFL** headers, each followed by
  * its data (name at 17, device type at 48, data type at 49, length at 74).
  * Refuses the whole file if any entry is an operating system, whatever the
- * entry order, and refuses a truncated file.
+ * entry order, and refuses a truncated file. Returns { name, entries, file },
+ * `file` being tifiles.parseAppFile's result, which sendApp writes.
  */
 export function parseFlashApp(input) {
   const b = new Uint8Array(input);
@@ -554,12 +565,22 @@ export function parseFlashApp(input) {
   }
   if (!entries.length) throw notApp();
   if (entries.some(e => e.data === TYPE.OS)) {
-    throw refusal('BAD_APP', 'That is a calculator operating system, not an application. This page never sends an OS.');
+    throw refusal('BAD_APP', 'That is a calculator operating system, not an application.');
   }
-  if (entries.some(e => e.device !== 0x73)) throw refusal('BAD_APP', 'That file is not for the TI-84 Plus CE family.');
-  if (entries.at(-1).data !== TYPE.FLASH_APP) throw refusal('BAD_APP', 'That file is not a calculator application.');
-  const named = entries.filter(e => e.data === TYPE.FLASH_APP && e.name).at(-1);
-  return { name: named?.name ?? '', entries };
+  const notCE = () => refusal('BAD_APP', 'That file is not for the TI-84 Plus CE family.');
+  const noApp = () => refusal('BAD_APP', 'That file is not a calculator application.');
+  if (entries.some(e => e.device !== 0x73)) throw notCE();
+  // One application per file: Send would write only the first.
+  if (entries.filter(e => e.data === TYPE.FLASH_APP).length > 1) throw notApp();
+  // What Send writes (tifiles.parseAppFile), so a file Send would refuse is
+  // refused here too, and the name is the one the app is written under.
+  let file;
+  try {
+    file = parseAppFile(b);
+  } catch (e) {
+    throw e.code === 'UNSUPPORTED_TYPE' ? notCE() : noApp();
+  }
+  return { name: file.entries[0].name, entries, file };
 }
 
 /** A TI-84 Plus CE by the start of the product name it reports: TI-84 Plus CE, TI-84+CE, TI-84 Plus CE-T. */
@@ -669,7 +690,8 @@ export function inequalzStatus(rows) {
   return rows.some(r => r.type === TYPE.FLASH_APP && /^inequal/i.test(r.name.trim())) ? 'present' : 'missing';
 }
 
-// userAgentData's platform when the browser gives one, else the userAgent.
+// userAgentData's platform when the browser gives one, else null; the
+// callers then read the userAgent.
 function platformHint(nav) {
   return nav.userAgentData?.platform || null;
 }
@@ -722,9 +744,7 @@ export function platformName(nav) {
 //   screen       ce_step, the installer screen reached, once per screen per page load;
 //                files_v21_snake / files_v21_only are the clicks on Send arTIfiCE and Snake /
 //                Send only arTIfiCE, counted before the send
-//   outcome      ce_delete: deleted | nothing (none of the game's files was there) | failed |
-//                not_ours (the math page: a program by that name is there, but its content is
-//                no version the page served, so nothing was deleted);
+//   outcome      ce_delete: deleted | nothing (none of the game's files was there) | failed;
 //                ce_send_success: sent | replaced (a copy was already there) | added (the game was
 //                there with optional parts missing, and the send added them all) | partial (some
 //                of the game's optional parts were left out for archive space; sendOutcome)
@@ -839,7 +859,7 @@ export const TAB_BUSY_TEXT = 'Your calculator is busy in another tab. Wait for i
  * the first `settle` ms after load, once those had their moment).
  * othersHold() says whether another tab holds it, once the tabs that were
  * open at load had a moment to answer. Without BroadcastChannel every tab
- * acts alone, as before: claim() is 'free' and othersHold() false.
+ * acts alone: claim() is 'free' and othersHold() false.
  */
 export function tabHandoff({ who = 'page', holding, busy, release, park = () => {}, name = 'ce-usb', wait = 500, settle = 100, Channel = globalThis.BroadcastChannel } = {}) {
   let ch = null;
@@ -891,9 +911,10 @@ export function tabHandoff({ who = 'page', holding, busy, release, park = () => 
   return {
     async claim() {
       const req = `${id}:${++seq}`;
-      post({ t: 'release', who, req });
       await settled;
       const waitFor = new Set(others);
+      // Posted with no await before pending.set, so no answer can come first.
+      post({ t: 'release', who, req });
       if (!waitFor.size) return 'free';
       return new Promise(resolve => {
         const finish = value => {
@@ -1168,7 +1189,7 @@ export function rateParams({ game, page, stars, from = 0, since = null, os = '' 
 // A vote within SENT_WINDOW_MIN of that send is tagged with the minutes since,
 // floored to SENT_BUCKETS so `choice` keeps few values (GA4 folds a
 // many-valued dimension into "(other)"); later votes, and votes on a game the
-// calculator already had, go out untagged as before.
+// calculator already had, go out untagged.
 export const SENT_STORE = 'calcplex-sent';
 export const SENT_WINDOW_MIN = 24 * 60;
 export const SENT_BUCKETS = [0, 1, 2, 3, 5, 10, 20, 30, 60];
@@ -1289,9 +1310,9 @@ export function spaceListChange({ refusedBy, calc, rows }) {
  * `rowsNow()` is the listing to check, or null when there is none (no
  * calculator, or Delete off); `check(rows)` resolves whether the game is in
  * `rows`; `repaint()` runs when a new answer changes what the card shows.
- * `ownedNow()` (optional) is anything else the check reads, such as the
- * programs known to be the site's own, kept as a new array whenever it
- * changes: a new one is checked again like a new listing, even when the
+ * `ownedNow()` (optional) is an array the caller replaces whenever the
+ * calculator may have changed in a way the listing does not show (a failed
+ * send): a new one is checked again like a new listing, even when the
  * listing could not be taken again.
  * The function this returns reads the answer: false until the check for the
  * current listing resolves; a new listing resets it to false and checks
@@ -1469,8 +1490,8 @@ export const OUT_OF_MEMORY_TEXT = "Your calculator ran out of memory. Delete or 
  * programs. The page's own sentences say "game" only where they mean one.
  * A send that stopped part way asks for Send again, unless it stopped for
  * memory: that sentence already says to free some and try again. A read the
- * calculator refused the way it does while a program runs (`runningRead`,
- * set by deleteGame's check before a delete) reads as a running program too.
+ * calculator refused the way it does while a program runs (`runningRead`)
+ * reads as a running program too.
  * A broken read-back's own words already ask for Send again, so they get no
  * second ask.
  */

@@ -13,7 +13,7 @@ import {
 } from '../core.mjs';
 import { CELinkError } from '../../celink.mjs';
 import { TYPE } from '../../tifiles.mjs';
-import { appSection, patched } from '../../test/testkit.mjs';
+import { appImage, appSection, patched } from '../../test/testkit.mjs';
 
 const probe = new Uint8Array(readFileSync(new URL('../../fixtures/probe.8xp', import.meta.url)));
 const allOfficial = [...officialFiles('v21'), ...officialFiles('v3')];
@@ -129,8 +129,8 @@ test('sameVariable compares name, type and contents', () => {
   assert.equal(sameVariable(probe, renamed), false);
 });
 
-const tifl = ({ name = 'Inequalz', device = 0x73, data = TYPE.FLASH_APP } = {}) =>
-  appSection({ name, deviceType: device, dataType: data, data: new Uint8Array(8) });
+const tifl = ({ name = 'Inequalz', device = 0x73, data = TYPE.FLASH_APP, hardwareId = 0x13, image = appImage(name, 64) } = {}) =>
+  appSection({ name, deviceType: device, dataType: data, hardwareId, data: image });
 const join = (...parts) => Uint8Array.from(parts.flatMap(p => [...p]));
 
 test('parseFlashApp accepts an app, with or without its certificate, and names it', () => {
@@ -139,6 +139,20 @@ test('parseFlashApp accepts an app, with or without its certificate, and names i
   const signed = parseFlashApp(join(tifl({ name: 'Cert', data: TYPE.CERTIFICATE }), tifl()));
   assert.equal(signed.entries.length, 2);
   assert.equal(signed.name, 'Inequalz');
+});
+
+test('parseFlashApp makes the checks Send makes, and names the app as it is written', () => {
+  // A black-and-white TI-84 Plus app (hardware id 0) is refused at the pick, as Send refuses it.
+  assert.throws(() => parseFlashApp(tifl({ hardwareId: 0 })), /not for the TI-84 Plus CE/);
+  assert.throws(() => parseFlashApp(tifl({ image: appImage('Inequalz', 64, { first: 0x00 }) })), /not a calculator application/);
+  // An app followed by its license is taken, as Send takes it.
+  const licensed = parseFlashApp(join(tifl(), tifl({ name: 'License', data: TYPE.LICENSE })));
+  assert.equal(licensed.name, 'Inequalz');
+  // The name in the app's own header, the one the calculator lists.
+  assert.equal(parseFlashApp(tifl({ name: 'FILENAME', image: appImage('Inequalz', 64) })).name, 'Inequalz');
+  assert.equal(parseFlashApp(tifl()).file.entries[0].data.length, 64);
+  // Two applications in one file: Send would write only the first.
+  assert.throws(() => parseFlashApp(join(tifl(), tifl({ name: 'Other' }))), /\.8ek/);
 });
 
 test('parseFlashApp refuses an operating system anywhere in the file', () => {
@@ -393,11 +407,13 @@ test('the running-program words: plain, the same on every route, the shell key o
   assert.match(refusalText({ code: 'CALC_ERROR', calcError: 0x0036, op: 'sendApp' }), /^The calculator refused the app .*a program is running/);
   assert.equal(RUNNING_TEXT, "Your calculator is running a program, so it can't take files. Quit the program and go back to the home screen, then try again.");
   assert.equal(LEAVE_SHELL_KEY, 'mode');
-  assert.doesNotMatch(RUNNING_TEXT, /\u2014|\u2013|arTIfiCE|\bclear\b|\bmode\b/);
 });
 
 test('archive mode by page: every page archives programs, the math page included', () => {
-  for (const page of ['hub', 'game', 'installer', 'math']) assert.equal(archiveMode(page), 'programs');
+  for (const page of ['hub', 'game', 'installer', 'math']) assert.equal(archiveMode(page), 'programs', page);
+  // Geometry Dash (AGD) alone also archives its AppVars.
+  for (const page of ['hub', 'game', 'installer', 'math']) assert.equal(archiveMode(page, 'AGD'), 'programs+appvars', page);
+  assert.equal(archiveMode('game', 'SNAKE'), 'programs');
 });
 
 test('the jailbreak prompt reports a fixed choice: its two buttons, anything else is cancel', () => {
@@ -535,7 +551,7 @@ test('stallText: off and on first, a RAM reset the second time, AsmHook2 only on
   assert.equal(stallText({ code: 'DISCONNECTED', stalls: 2 }), undefined);
   // Plain copy: the keys spelled as on the keypad, digits for menu choices.
   for (const t of [STALL_TEXT, STALL_RESET_TEXT, STALL_HOOK_TEXT]) {
-    assert.doesNotMatch(t, /[\u2013\u2014]|\bfree\b|don't worry|nothing (is )?wrong/i);
+    assert.doesNotMatch(t, /\bfree\b|don't worry|nothing (is )?wrong/i);
   }
   assert.match(STALL_TEXT, /\(2nd, on, then on\)/);
   assert.match(STALL_RESET_TEXT, /2nd, \+, 7:\u00a0Reset, 1:\u00a0All\u00a0RAM, 2:\u00a0Reset/);

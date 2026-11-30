@@ -5,12 +5,15 @@
 // earlier: the student downloads TI's OS file from TI-Planet, picks it here,
 // and the page sends it. The file is TI's and is never fetched, hosted or
 // changed here. Only 5.4.0, only to a calculator older than 5.3.
-import { BOOT_MODE_REFUSAL, parseOSFile, sendOS } from '../celink-os.mjs';
+import { BOOT_MODE_REFUSAL, parseOSFile, sameUsbDevice, sendOS } from '../celink-os.mjs';
 import { esc, helpHtml, refusal } from './core.mjs';
 import { OS_540_URL, connectAfresh, offersOs540, reconnect } from './connect.mjs';
 
 /** The one OS this page sends, and the calculators it sends it to (older than `below`). */
 export const OS540 = Object.freeze({ version: '5.4.0', below: '5.3.0' });
+
+/** Whether `os` (a.b.c, or a.b.c.dddd as calculators report it) is OS 5.4.0. */
+const isOS540 = os => os === OS540.version || !!os?.startsWith(`${OS540.version}.`);
 
 const OS_TIMEOUT_MS = 60000;
 
@@ -42,7 +45,8 @@ export function pickOS540(bytes) {
  * first (sendOS opens the device itself) and the transport is left dead, so
  * the next Connect drops it (connect.mjs connectAfresh). Also works on a
  * calculator waiting for an OS, picked by a connect that failed with 0x0009:
- * transport.device is that calculator.
+ * transport.device is that calculator, and it gets the OS only when it
+ * matches the TI-84 Plus CE this page identified (transport.identified).
  */
 export async function sendOS540(transport, bytes, { onProgress, onStage } = {}) {
   pickOS540(bytes);
@@ -51,8 +55,15 @@ export async function sendOS540(transport, bytes, { onProgress, onStage } = {}) 
   await transport.link?.close().catch(() => {});
   transport.poisoned = true;
   transport.info = null;
-  return sendOS(device, bytes, { ...OS540, onProgress, onStage, osTimeout: OS_TIMEOUT_MS });
+  return sendOS(device, bytes, { ...OS540, identified: transport.identified, onProgress, onStage, osTimeout: OS_TIMEOUT_MS });
 }
+
+/** Whether a calculator found waiting for its OS is the one this page identified. */
+function identifiedHere(transport) {
+  return sameUsbDevice(transport.device, transport.identified);
+}
+
+const WAITING_ELSEWHERE = 'Your calculator is waiting for its operating system. Send it the OS it had with TI Connect CE, then press Start over.';
 
 /** True when a connect found a calculator waiting for an OS: it refuses the normal mode with 0x0009. */
 export function waitingForOS(err) {
@@ -76,6 +87,7 @@ export function osSendText(err) {
     case 'OS_VERSION': return err.page ? err.message : "That file isn't OS 5.4.0 for the TI-84 Plus CE.";
     case 'OS_TOO_NEW': return 'This calculator already has OS 5.3 or later.';
     case 'NOT_A_CE': return "This isn't a TI-84 Plus CE.";
+    case 'NOT_IDENTIFIED': return WAITING_ELSEWHERE;
     case 'BATTERY_LOW': return 'The battery is low. Charge the calculator, then send again.';
     case 'OS_REFUSED': return 'The calculator refused this OS. Nothing changed on it.';
     default: break;
@@ -113,8 +125,7 @@ export function pending(store = globalThis.localStorage, now = Date.now()) {
 // ---------------------------------------------------------------- the installer's screens
 
 /**
- * The installer's OS 5.4.0 screens, wired into the installer by its os_send
- * feature blocks. `ui` is what they
+ * The installer's OS 5.4.0 screens. `ui` is what they
  * use of the installer: { $, root, state, transport, work, say, paint,
  * trackStep, claim, pickerHint, tiLink, keyHelp, viewNative, viewRoute, app }.
  * `app`, set while the installer draws its app panel, is that panel's pieces:
@@ -289,14 +300,16 @@ export function os540Screens(ui) {
         try {
           state.info = await connectAfresh(ui.transport, { beforeOpen: ui.claim });
         } catch (err) {
-          // A calculator waiting for its OS refuses the normal mode: send to it.
+          // A calculator waiting for its OS refuses the normal mode. The send
+          // goes ahead only if it is the calculator this page identified.
           if (!waitingForOS(err)) throw err;
         }
         if (state.info && (!offersOs540(state.info.os) || state.info.family)) return afterConnect();
       } else if (ui.transport.poisoned) {
         // A dead link: the device list again, and the OS goes only to the
         // calculator this install started with (connect again's check). One
-        // waiting for its OS can't say which it is, and takes it, as above.
+        // waiting for its OS can't say which it is: as above, it must match
+        // the calculator this page identified.
         ui.say('Pick your calculator in the browser window that opens.');
         ui.transport.info ??= state.info;
         try {
@@ -312,6 +325,7 @@ export function os540Screens(ui) {
   async function send(bytes) {
     const sending = 'Sending OS 5.4.0. Keep the cable plugged in.';
     ui.trackStep('os540_send');
+    const wasPending = pending();
     markPending();
     if (app) appSending();
     ui.say('Checking the calculator.');
@@ -331,7 +345,11 @@ export function os540Screens(ui) {
         state.info = null;
         return waiting({ lead: osSendText(err) });
       }
-      if (!['OS_REFUSED', 'BATTERY_LOW'].includes(err.code) && err.osStage !== 'header') clearPending();
+      // Another calculator waiting for its OS was picked: the one this page
+      // updated may still be waiting, so what the page knew stays as it was.
+      if (err.code === 'NOT_IDENTIFIED') {
+        if (!wasPending) clearPending();
+      } else if (err.code === 'OS_REFUSED' || err.osStage !== 'header') clearPending();
       // In the panel, back to the steps (the file still picked), the band under Send.
       if (app) start();
       // Its own code, so the error band shows this sentence.
@@ -382,7 +400,7 @@ export function os540Screens(ui) {
   function afterConnect() {
     ui.say('');
     if (!offersOs540(state.info.os)) clearPending();
-    if (state.info.os.startsWith(`${OS540.version}.`)) {
+    if (isOS540(state.info.os)) {
       ui.trackStep('os540_done');
       state.os540Done = true;
     }
@@ -394,7 +412,7 @@ export function os540Screens(ui) {
   // native screen says so.
   function landed() {
     if (state.os540Done) return true;
-    if (!state.info?.os?.startsWith(`${OS540.version}.`) || !pending()) return false;
+    if (!isOS540(state.info?.os) || !pending()) return false;
     clearPending();
     ui.trackStep('os540_done');
     state.os540Done = true;
@@ -438,12 +456,13 @@ export function os540Screens(ui) {
   }
 
   // Connect found a calculator waiting for its OS. After a send from this
-  // page that is the screen to send again; any other time this page does not
-  // know which OS it had, so it only says what the calculator needs.
+  // page to the calculator it identified, that is the screen to send again;
+  // any other time this page does not know which calculator or OS it is, so
+  // it only says what the calculator needs.
   function found() {
     ui.trackStep('os540_waiting_found');
-    if (pending()) return waiting({ lead: 'The calculator waits for its OS. An update from this page stopped part way.' });
-    throw refusal('WAITING_FOR_OS', 'Your calculator is waiting for its operating system. Send it the OS it had with TI Connect CE, then press Start over.');
+    if (pending() && identifiedHere(ui.transport)) return waiting({ lead: 'The calculator waits for its OS. An update from this page stopped part way.' });
+    throw refusal('WAITING_FOR_OS', WAITING_ELSEWHERE);
   }
 
   return { box, wire, found, waiting, sent, link, wireLink, start, landed };

@@ -77,7 +77,7 @@ test('libticalcs\' empty type 4 after several full packets is flagged, since no 
   await host.write(4, []);
   assert.equal(hex(await host.read()), ACK, 'acknowledged');
   assert.equal(host.sim.wedged, false);
-  assert.match(host.sim.violations[0], /never tried on a CE/);
+  assert.match(host.sim.violations[0], /not tried here on a CE/);
 });
 
 test('empty data packets that end nothing, and stray zero-length writes, are violations', async () => {

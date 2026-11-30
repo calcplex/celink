@@ -65,7 +65,7 @@ test('OPEN_FAILED names the WebUSB step that refused and carries its error as th
   assert.deepEqual(openFailure(await refusing('open', 'boom')), { code: 'OPEN_FAILED', step: 'open', cause: undefined }, 'a thrown non-Error');
 });
 
-test('observed on hardware: ready() asks for a 1024-byte buffer and pings the normal mode', async () => {
+test('taken by a CE: ready() asks for a 1024-byte buffer and pings the normal mode', async () => {
   const { sim } = await connect();
   assert.deepEqual(bufferRequests(sim).map(hex), ['00 00 00 04 01 00 00 04 00']);
   assert.deepEqual(pings(sim).map(c => hex(c.data)), ['00 03 00 01 00 00 00 00 07 D0']);
@@ -270,6 +270,19 @@ test('several delays before one reply are all waited out, where libticalcs takes
 test('the busy timeout bounds a run of delays', async () => {
   const { link: bounded } = await connect({ delays: { 0x0008: Array(20).fill(100000) } }, { timeout: 300, busyTimeout: 300 });
   await assert.rejects(bounded.info(), { code: 'TIMEOUT', message: /kept asking for more time/ });
+});
+
+test('silence after the last of several delays ends at the deadline, one timeout at the least', async () => {
+  const { sim, link } = await connect({}, { timeout: 200, busyTimeout: 600 });
+  // Five delays of 100 ms, then no reply.
+  const queue = sim.queueVirtual.bind(sim);
+  sim.queueVirtual = (type, data) => (type === 0x0008 ? Array.from({ length: 5 }, () => sim._queueDelay(100000)) : queue(type, data));
+  const t0 = performance.now();
+  await assert.rejects(link.info(), { code: 'TIMEOUT' });
+  const took = performance.now() - t0;
+  // The deadline is 600 ms after the first delay ended (about 700 ms in); a
+  // full busy timeout after the last one would end near 1100 ms.
+  assert.ok(took < 950, `${Math.round(took)} ms`);
 });
 
 // A CE that must defragment its archive answers an archived Request to Send

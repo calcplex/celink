@@ -2,23 +2,23 @@
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
 //
 // The guided jailbreak installer at the top of /ti84plusce-jailbreak-tutorial/,
-// one task per screen, and the manual installation under it (mountGuide). The checks and transfers are core.mjs and transport.mjs;
-// this is the wizard around them. The arTIfiCE files come from this site and
-// are checked against their pins before they reach USB; if that fails, the
-// student picks the author's download instead.
+// one task per screen, and the manual installation under it (mountGuide).
+// The checks and transfers are core.mjs and transport.mjs; this is the wizard
+// around them. The arTIfiCE files come from this site and are checked against
+// their pins before they reach USB; if that fails, the student picks the
+// author's download instead.
 //
-// Connect, second version: every computer starts on Connect (Windows is asked
-// about TI Connect CE only after an empty device list), a Connect after a lost
-// link asks for the calculator again instead of a reload, and the screens
-// around it say what the device list looks like. The logic it adds is
-// connect.mjs.
+// Connect: every computer starts on Connect (Windows is asked about TI
+// Connect CE only after an empty device list), a Connect after a lost link
+// asks for the calculator again instead of a reload, and the screens around
+// it say what the device list looks like. The logic it adds is connect.mjs.
 //
 // Sending OS 5.4.0: on OS 5.2 and earlier the native screen sends OS 5.4.0
 // from the file the student downloads from TI-Planet. The screens are
 // os540.mjs.
 //
-// The app panel (the app feature): the same screens drawn as one panel
-// the height of the window, one step at a time; the app block near the end.
+// The app panel: the same screens drawn as one panel the height of the
+// window, one step at a time; its code is near the end.
 import { CETransport } from './transport.mjs';
 import { OS_540_URL, connectAfresh, connectFailScreen, noUsbKind, offersOs540, reconnect, runningText } from './connect.mjs';
 import { os540Screens, waitingForOS } from './os540.mjs';
@@ -29,8 +29,7 @@ import {
   needsAsm, officialFiles, openDetail, parseFlashApp, parseVariable, programRunning, refusal, refusalText, refusedAt, resumable, startHint,
   stepTracker, tabHandoff, track, trackConnectFail, trackWith, unknownRefusal, unreadModel, TAB_BUSY_TEXT,
 } from './core.mjs';
-import { CELinkError } from '../celink.mjs';
-import { EVO_PRODUCT_ID as EVO_ID } from '../celink.mjs';
+import { CELinkError, EVO_PRODUCT_ID as EVO_ID } from '../celink.mjs';
 
 const AUTHOR = 'https://yvantt.github.io/arTIfiCE/';
 const RELEASE = tag => `https://github.com/YvanTT/arTIfiCE/releases/tag/${tag}`;
@@ -41,8 +40,8 @@ const writtenAttrs = () => (/^https?:/.test(WRITTEN) ? ' target="_blank" rel="no
 const SHELL = document.getElementById('cec-shell')?.dataset || {};
 const LOCAL = PREVIEW_HOST ? new URLSearchParams(location.search) : null;
 const setting = (param, attr, fallback) => (LOCAL?.has(param) ? LOCAL.get(param) : SHELL[attr] || fallback);
-// The app panel: data-app "on" on #cec-shell (the generator writes it while
-// the app feature is on); ?app=on or ?app=off on localhost.
+// The app panel: data-app "on" on #cec-shell, written by the page's build;
+// ?app=on or ?app=off on localhost.
 const APP = setting('app', 'app', 'off') === 'on';
 // The Run screen's "arTIfiCE didn't open?" link and the running-program check before
 // a v2.1 send (data-runcheck 'on'). Both arms of the AsmHook2 split ask too.
@@ -112,9 +111,9 @@ const WALKS = {
   },
   'ce-jb-v3-game': GAME_WALK,
   'ce-jb-native-game': GAME_WALK,
-  // OS 5.2 and earlier. Shot on 5.3, which still has Asm( (no earlier OS runs
-  // in the emulator); the keystrokes were checked on hardware on 5.0. The home
-  // screen line has no closing parenthesis.
+  // OS 5.2 and earlier. Shot on 5.3, which still has Asm(; the keystrokes
+  // were checked on hardware on 5.0. The home screen line has no closing
+  // parenthesis.
   'ce-jb-native-asm': {
     alt: 'Starting Snake through Asm( on a calculator: the catalog, Asm( selected, the prgm menu, Asm(prgmSNAKE on the home screen, then the game running',
     steps: [
@@ -306,8 +305,9 @@ function reportFix(choice) {
   if (state.screen === 'v3_finish') return p(['Press <kbd>apps</kbd>. If AsmHook2 isn\'t there, the install didn\'t finish: press Start over and do the steps again.']);
   return p([replug, manual('Still stuck? Try the')]);
 }
-// Help chat at the end of the panel: the footer's own link (Plexy's), so it
-// shows exactly when that one does: not there, or hidden, means no button.
+// Help chat at the end of the panel: the footer's link to Plexy, the site's
+// help chat, so it shows exactly when that one does: not there, or hidden,
+// means no button.
 const helpLink = () => [...document.querySelectorAll('#cec .cec-foot .hp-link')].find(l => l.getClientRects().length) || null;
 function toggleReport() {
   const box = $('#cec-report'), btn = $('#cec-report-open');
@@ -431,7 +431,7 @@ let keyHelp = null;
 // A key (or the prgm key help) and the punctuation after it stay on one line.
 // The keys take the calculator's own names first (ownKeys); a TI-83 Premium
 // CE's apps is two keys, 2nde résol, kept on one line as a pair (no other
-// model's words ever hold 2nde, so theirs come out as before).
+// model's words hold 2nde, so the pair rule leaves theirs alone).
 const keepKeyPunctuation = html => ownKeys(html).replace(/(?:<kbd>2nde<\/kbd> <kbd>résol<\/kbd>[.,:;)]*|(?:<kbd>[^<]*<\/kbd>|<button type="button" class="cec-keyhelp"[^>]*>(?:[^<]|<(?!\/button>))*<\/button>)[.,:;)]+)/g, m => `<span class="cec-nobr">${m}</span>`);
 
 // Smooth, unless the reader's system asks for less motion: then it jumps.
@@ -571,7 +571,8 @@ function fail(err) {
     if (go && /^(connect|win_)/.test(state.screen)) {
       go.textContent = 'Try again';
       // The card's words name its button; here the button says Try again.
-      el.innerHTML = el.innerHTML.replace(/press Connect calculator again/g, 'press Try again');
+      // Rewritten only when they are there, so the band's handlers survive.
+      if (el.innerHTML.includes('press Connect calculator again')) el.innerHTML = el.innerHTML.replace(/press Connect calculator again/g, 'press Try again');
     }
   }
   showManual(state.deadEnd || !(programRunning(err) || (NO_MANUAL.includes(reason) && !unreadModel(err))));
@@ -1130,10 +1131,9 @@ function viewV21Run({ snake, only = false }) {
   if (RUN_CHECK) wireCheck('plain');
 }
 
-
 // Under the Run walk. Plain route: one quiet link, "arTIfiCE didn't open?",
 // that lists the likely causes and counts ce_step screen v21_check outcome no
-// once per page load (v21_check yes is no longer sent).
+// once per page load.
 // With AsmHook2 (keys builds): "Did it say AsmHook2 is on?", two buttons,
 // each answer counted once per page load as v21_hook_check yes or no.
 const CHECKS = {
@@ -1455,8 +1455,6 @@ const appLink = (href, label, { quiet = false, blank = false, big = false, alt =
 const appQuiet = (id, label) => `<button type="button" class="cec-quiet" id="${id}">${label}</button>`;
 const appMore = (summary, html) => `<details class="cec-more"><summary>${summary}</summary><div class="cec-more-body">${html}</div></details>`;
 const appWarn = html => `<p class="cec-app-warn">${ICON.warn}<span>${html}</span></p>`;
-// The tab's own title while "Your turn" stands in for it (appAutoRefresh).
-let tabTitle = null;
 
 // The way on once the jailbreak is in: more games, or back to the page that
 // opened the popup (or the one that sent the student here, ?next=). `alt`:
@@ -1490,23 +1488,11 @@ function appScreen({ top = '', title, lead = '', actions = '', after = '', manua
   </div>`;
 }
 
-// The "for me" button and its own lines (forMeClick writes into them). With
-// no label, the lines only: a by-hand screen under the chain keeps them, so a
-// stopped step can say why.
-const appKeys = ({ label = '', hint = '', hidden = false }) => `
-    <div class="cec-keys cec-app-keys" id="cec-keys-row"${hidden ? ' hidden' : ''}>
-      ${label ? `<div class="cec-actions">${appBtn('cec-keys', label)}</div>` : ''}
-      ${hint ? `<p class="cec-keys-lead">${hint}</p>` : ''}
-      <p class="cec-status" role="status" aria-live="polite" id="cec-keys-note"></p>
-      <div class="cec-error" role="alert" id="cec-keys-error" hidden></div>
-    </div>`;
-
 // A walk as the card has it: every step in a numbered list, the calculator
 // screen beside it (in a dark bezel) following the step picked. A step or the
 // picture moves it; the card's Back and Next stay in the markup for
 // mountWalks, out of sight.
 const appWalk = name => walk(name, { note: false }).replace('class="cec-walk"', 'class="cec-walk cec-app-walk"');
-
 
 // The footer: Start over (not on the first step, where it would only show
 // that step again, unless a failure there names it), the credits and Plexy's
@@ -1655,8 +1641,6 @@ function appRoute() {
     v3: ['Install the jailbreak', checkInequalz],
   }[route];
   const i = state.info;
-  // The page presses the v3 keys only with the keys on (and in English).
-  let auto = false;
   const found = `<p class="cec-app-found">${next ? ICON.check : ''}<span>${esc(modelLabel(i.model))}</span><span>OS ${esc(i.os)}</span></p>`;
   const action = next ? appBtn('cec-next', next[0], { big: true })
     : route === 'unknown' ? appBtn('cec-again', 'Connect again')
@@ -1664,11 +1648,10 @@ function appRoute() {
   paint(appScreen({
     top: found,
     title: ROUTES[route].heading,
-    lead: next ? (route !== 'v3' ? '' : auto ? 'The page does every step for you.' : 'It takes a few steps on your calculator.')
+    lead: next ? (route !== 'v3' ? '' : 'It takes a few steps on your calculator.')
       : route === 'unknown' ? 'Check the About screen on the calculator, then connect again.'
       : 'arTIfiCE\'s author lists every version it covers.',
     actions: `<div class="cec-actions">${action}</div>`,
-    after: next && appByHandLanguage() ? '<p class="cec-app-hint">Your calculator isn\'t set to English, so the steps show which keys to press.</p>' : '',
   }), 1, `route_${route}`, { deadEnd: route === 'unknown' });
   if (next) $('#cec-next').onclick = next[1];
   const again = $('#cec-again');
@@ -1678,12 +1661,6 @@ function appRoute() {
     // After the Connect press that painted this screen has finished.
     setTimeout(function go() { if (state.busy) setTimeout(go, 50); else appLookForJailbreak(route); }, 0);
   }
-}
-// The keys are on for this page load, but the calculator's language keeps
-// them off (forMe): the route screen says so, calmly.
-function appByHandLanguage() {
-  let off = false;
-  return off;
 }
 // AsmHook2 among the apps (either route: it only needs turning on), else on
 // v2.1 arTIfiCE's own A.
@@ -1707,16 +1684,13 @@ async function appLookForJailbreak(route) {
 // screen, then how to start a game. With the AsmHook2 route on, adding
 // AsmHook2 is offered first: games then start from prgm.
 function appAFound() {
-  let hook = false;
   paint(appScreen({
     top: `<div class="cec-app-done">${ICON.done}</div>`,
     title: 'Already jailbroken',
-    lead: hook ? 'arTIfiCE is already on your calculator. Add AsmHook2 and games start from the prgm menu.' : 'arTIfiCE is already on your calculator.',
-    actions: `<div class="cec-actions">${appBtn('cec-next', hook ? 'Add AsmHook2' : 'Show me how to play', { big: true })}${hook ? appQuiet('cec-keep', 'Keep it as it is') : ''}</div>`,
+    lead: 'arTIfiCE is already on your calculator.',
+    actions: `<div class="cec-actions">${appBtn('cec-next', 'Show me how to play', { big: true })}</div>`,
   }), 1, 'v21_found');
-  $('#cec-next').onclick = () => { if (state.busy) return; if (hook) viewFilesV21(); else viewV21Run({ snake: false }); };
-  const keep = $('#cec-keep');
-  if (keep) keep.onclick = () => { if (!state.busy) appV21Run({ snake: false }); };
+  $('#cec-next').onclick = () => { if (!state.busy) viewV21Run({ snake: false }); };
 }
 const TYPE_FLASH_APP = 0x24;
 // arTIfiCE v2.1's program A, as the games pages know it (gamesend's
@@ -1737,17 +1711,13 @@ async function hasArtificeA(rows) {
 // v3 with AsmHook2 already there: no reset, no reinstall; one press turns it
 // on (it says Installation successful, clear takes it home), then Play.
 function appHookFound() {
-  let keys = false;
-  // AsmHook2 there means the student wants it running: with the
-  // keys, straight to the hands-off turn-on (the chain's panel over this
-  // screen, which is the way on if it stops); by hand, the keys to press.
   paint(appScreen({
     title: 'Turn your jailbreak back on',
     lead: 'A RAM reset turns it off.',
     manual: `${appWalk('ce-jb-v3-turnon')}
       <div class="cec-actions">${appBtn('cec-next', 'Done', { big: true })}</div>`,
   }), 1, 'v3_found');
-  $('#cec-next').onclick = viewPlay;
+  $('#cec-next').onclick = () => { state.hookOn = true; viewPlay(); };
 }
 
 function appNative() {
@@ -1857,7 +1827,6 @@ const ARCHIVE_LINK = `<a href="${ARCHIVING}" target="_blank" rel="noopener nofol
 // one screen before everything: what the page will do, the erase warning, one
 // button. Under the chain, and with the keys off, it is the steps by hand.
 function appV3Reset() {
-  let keys = false;
   paint(appScreen({
     title: 'Clear the calculator\'s RAM',
     lead: 'arTIfiCE v3 needs a clear RAM.',
@@ -1935,7 +1904,6 @@ function appV3Installer() {
 
 function appV3Inequalz() {
   const trigger = OFFICIAL.v3.files[1];
-  let keys = false;
   const fetched = appFilesScreen({
     files: [trigger],
     tag: OFFICIAL.v3.tag,
@@ -1952,7 +1920,6 @@ function appV3Inequalz() {
 }
 
 function appV3Finish() {
-  let keys = false;
   paint(appScreen({
     title: 'Turn on the jailbreak',
     manual: `${appWalk('ce-jb-v3-asmhook')}
@@ -2208,9 +2175,10 @@ function appFresh() {
     step: 0, info: null, picked: {}, screenFiles: [], pickedApp: null, gate: null, afterWork: null, v21: null, deadEnd: false, screen: '',
     jailbroken: false, marked: false, hookOn: false, homeConfirmed: false, quietTried: false, jbLooked: false, lastKeys: null,
   });
+  state.os540Done = false;
 }
-// Closing keeps where the student is (the card opens it there again), except
-// while the page is working on the calculator. `release` (Back to the host
+// Closing is refused while the page is working on the calculator; the next
+// open starts at step 1 (appFresh). `release` (Back to the host
 // page) lets go of the calculator so that page can connect.
 // On a host page, once the calculator is jailbroken, any close lets it go
 // and tells the page (cec-jailbroken, { send }: CE Send connects again and,

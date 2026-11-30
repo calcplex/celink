@@ -2,7 +2,7 @@
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
 //
 // Connect help for "Send to calculator" on the TI-84 Plus CE download pages
-// (ce-send.mjs), second version:
+// (ce-send.mjs):
 //   - before the first device list: one line on what to click in it, and
 //     one on the cable (hintHtml);
 //   - how long the device list stayed open, and whether a calculator this
@@ -17,7 +17,7 @@
 //     version links that version.
 // On localhost, ?usb=empty, claim, security or evo makes the device list
 // behave that way (previewUsb), so each panel can be seen without a calculator.
-import { CELink, EVO_PRODUCT_ID, TI_VENDOR_ID } from '../celink.mjs';
+import { CELink, EVO_PRODUCT_ID, TI_VENDOR_ID } from '../../celink.mjs';
 import { PREVIEW_HOST, TICONNECT_URL, esc, failReason, openDetail } from './core.mjs';
 
 // The words, by the site's voice: data-ce-voice="quick" on the script tag

@@ -15,9 +15,9 @@
 //                  math page
 // When the build switches Delete on, a game the connected calculator already
 // has Delete as its main button on the hub and its own page, with Send
-// again first under the arrow. The math page does the same, but only for a
-// program whose content matches a version the site served: a student's own
-// program under the same name never gets Delete.
+// again first under the arrow. The math page does the same, by name and type
+// as the games do; its list of served versions only decides whether it has
+// Delete.
 // Before a calculator is connected, the arrow also offers Delete from
 // calculator (Delete on): it connects as Send does, then runs that card's
 // Delete, confirm and all, when the calculator has the game. Nothing is sent.
@@ -40,17 +40,17 @@
 // this would not mount, <html> is ce-nosend and the panel shows a one-line note.
 import {
   PROGRAMS, sendGame, collectEntries, checkSpace, planInstall, deleteGame, freeRamAgain, isAssembly, inspect, jailbreakState, shellLabel, listedOnCalculator, planDelete, readyEach, spaceGames,
-  unpackZip, pickCalculator, keepOwned, ownedHere, ownedAfterSend, ownedAfterFailedSend, ownedAfterDelete, CLEAN_RAM, ARCHIVE_RUN_OS, osFloor, osFloorText,
+  unpackZip, pickCalculator, keepOwned, ownedAfterFailedSend, ownedAfterDelete, CLEAN_RAM, ARCHIVE_RUN_OS, osFloor, osFloorText,
 } from './gamesend.mjs';
 import {
-  DELETE_REASONS, FIND_HELP_OPEN, PREVIEW_HOST, RATE_ASK_AT, RATE_STARS, SEND_AGAIN, TICONNECT_URL, archiveMode, asksSendAgain, calcParams, deleteParams, deleteReasonReporter, downloadParams, esc, failReason,
+  DELETE_REASONS, FIND_HELP_OPEN, PREVIEW_HOST, RATE_ASK_AT, RATE_STARS, SEND_AGAIN, archiveMode, asksSendAgain, calcParams, deleteParams, deleteReasonReporter, downloadParams, esc, failReason,
   jbPromptChoice, keyHelpHtml, mountKeyHelp, outOfSpace, presenceTracker, refusedAt, isChromeOS, isWindows, linkDead, pageErrorText, refusal, spaceListChange,
   startHelpAnswer, startHelpChoices, startHelpShown, startHint, startReporter, track, trackConnectFail, withKeyHelp, findHelpAnswer, findHelpShown,
   rateParams, ratedNote, ratedStars, rememberRating, rememberSend, sentAgo, evoAddress, evoHtml, evoText, isEvoDevice,
   openDetail, tabHandoff, TAB_BUSY_TEXT, joinLabels, partsOf, baseOf, needsAsm, sendOutcome, stallLog, stallText, stallDetail, modal,
   familyPage, keyNames, trackModel,
 } from './core.mjs';
-import { CELink } from '../celink.mjs';
+import { CELink } from '../../celink.mjs';
 import * as SC from './sendconnect.mjs';
 import { feedbackBox } from './feedback-box.mjs';
 
@@ -106,19 +106,15 @@ const CROS = isChromeOS(navigator) || (PREVIEW_HOST && /[?&]cros=1\b/.test(locat
 // Delete never touches (names another download also sends). The hub's and
 // the game pages' tags carry the games list, which says which games a
 // connected calculator has and which ones a send that runs out of room can
-// offer to delete. The math page's carries its own list instead: every
-// version of each program the site has served, so only a copy whose content
-// is one of them counts as there. Without that list the math page has no Delete.
+// offer to delete. The math page's carries its own list instead (every
+// version of each program the site has served); without it the math page has
+// no Delete. The math page deletes by name and type like the games, so a
+// modified copy can be deleted too, and the confirm is the only guard.
 const DELETE_TAG = document.querySelector('script[data-ce-delete]');
 const KEEP = (DELETE_TAG?.dataset.ceKeep || '').split(/\s+/).filter(Boolean);
 const GAMES_URL = DELETE_TAG?.dataset.ceGames || '';
 const OWN_URL = DELETE_TAG?.dataset.ceOwn || '';
 const deleteOn = () => !!DELETE_TAG && (page !== 'math' || !!OWN_URL);
-// Whether Delete goes by content (the math list) rather than by name and
-// type. Off: the math page deletes by name and type like the games, so a
-// modified copy can be deleted too, and the confirm is the only guard. The
-// content path below stays behind this switch.
-const byContent = () => false;
 
 const shortOs = os => String(os).split('.').slice(0, 3).join('.');
 const jailbreakLink = text => `<a href="${INSTALLER}"${INSTALLER_TARGET}>${text}</a>`;
@@ -213,23 +209,6 @@ function loadGames() {
   return gamesList;
 }
 
-// The math page's list of known versions, { file, name, type, versions } per
-// card, read once per page: started when a connect starts and awaited after
-// the calculator opens, so the picker keeps the click's permission. A failed
-// fetch is forgotten, so the next connect tries again.
-let ownList = null;
-function loadOwn() {
-  if (!ownList) {
-    const list = OWN_URL
-      ? fetch(OWN_URL).then(r => { if (!r.ok) throw refusal('FETCH', 'no math list'); return r.json(); })
-        .then(l => (Array.isArray(l) ? l : []))
-      : Promise.resolve([]);
-    ownList = list;
-    list.catch(() => { if (ownList === list) ownList = null; });
-  }
-  return ownList;
-}
-
 // The measured free RAM to start, { NAME: { size, ram } }, read once per
 // page and started with the first send. A failed fetch is forgotten, so the
 // next send tries again; one that has not come in 5 s counts as none, and the
@@ -249,7 +228,7 @@ function loadRam() {
 
 // The games with optional parts, { NAME: { base, parts } }, read once per
 // page like the RAM list, and the same way: a list that does not come is
-// none, and the send is all or nothing as before.
+// none, and the send is all or nothing.
 let partsList = null;
 function loadParts() {
   if (!partsList) {
@@ -269,25 +248,16 @@ const capped = (promise, ms) => new Promise((resolve, reject) => {
   promise.then(v => { clearTimeout(timer); resolve(v); }, e => { clearTimeout(timer); reject(e); });
 });
 
-// A list that has not come in 5 s counts as none, so a slow fetch only ever
-// costs the Delete, never a message.
-const ownNow = () => capped(loadOwn(), 5000).catch(() => []);
+// A list that has not come in 5 s counts as none, so a slow fetch never
+// costs a message.
 const ramNow = () => capped(loadRam(), 5000).catch(() => ({}));
 const partsNow = () => capped(loadParts(), 5000).catch(() => ({}));
-const mathEntry = async file => (await ownNow()).find(e => e.file === file) ?? null;
 
 // Whether a download's game is on the calculator, by planDelete's
 // name-and-type rule: from the build's games list, which has every hub card;
 // on a game page (`fetchGame`) from the download itself when the list has no
 // entry or did not load. The hub never fetches every download for this.
-// On the math page a program is there only as a version the site served:
-// read back at connect or matched after a send (gamesend's ownedHere).
 async function gameOnCalculator(file, label, rows, { fetchGame = true } = {}) {
-  if (byContent()) {
-    const owned = calc?.owned ?? [];
-    const entry = await mathEntry(file);
-    return !!entry && !KEEP.includes(entry.name) && ownedHere(owned, entry, rows);
-  }
   const games = await loadGames().catch(() => null);
   const listed = listedOnCalculator(games, file, rows);
   if (listed !== null || !fetchGame) return !!listed;
@@ -297,8 +267,8 @@ async function gameOnCalculator(file, label, rows, { fetchGame = true } = {}) {
 // A card's main button follows the listing: the function this returns says
 // whether the card's game is there, checked again whenever the listing changes
 // (connect, a send, a delete), and `repaint` runs when a new answer arrives.
-// The programs known to be ours count too: a send that changes them is
-// checked again even when the listing after it could not be taken.
+// A failed send checks again too (`owned` changes), even when the listing
+// after it could not be taken.
 // Until then, and with Delete off, the card offers Send (core's presenceTracker).
 function presence(file, label, repaint, { fetchGame }) {
   return presenceTracker({
@@ -418,17 +388,13 @@ async function refreshPresent() {
   changed();
 }
 
-// `quiet` is the automatic connect on load: no TI Connect CE question and no
-// ce_connect_fail event.
+// `quiet` is the automatic connect on load: no ce_connect_fail event.
 async function connect(say, { quiet = false } = {}) {
   if (link) return calc;
   if (!quiet) {
     parked = false;
     parkedFor = '';
   }
-  // Started, not awaited: the picker needs the click's permission, so nothing
-  // is awaited before it.
-  const pending = page === 'math' && deleteOn() && byContent() ? loadOwn() : null;
   say(present ? 'Connecting to your calculator…' : 'Select your calculator in the popup…');
   let l;
   try {
@@ -438,9 +404,7 @@ async function connect(say, { quiet = false } = {}) {
     if (!quiet && (await handoff.claim()) === 'busy') throw refusal('TAB_BUSY', TAB_BUSY_TEXT);
     say('Connecting to your calculator…');
     await l.open();
-    // No list in 5 s means no Delete this time, never a slower connect.
-    const own = pending ? await capped(pending, 5000).catch(() => []) : [];
-    calc = await inspect(l, { own, family: FAMILY });
+    calc = await inspect(l, { family: FAMILY });
     // Another tab's Connect click came while this one connected on its own.
     if (quiet && parked) throw refusal('CANCELLED', 'Another tab took the calculator.');
   } catch (err) {
@@ -549,32 +513,6 @@ if (INSTALLER_TARGET) {
 }
 
 // The popups below are core's modal().
-
-// Without TI Connect CE's driver, Chrome's picker on Windows is empty
-// (observed on Windows). Asked once per browser, before the first picker.
-function askTIConnect() {
-  let known = false;
-  try { known = localStorage.getItem('ce-send-ticonnect') === 'yes'; } catch { /* private mode */ }
-  if (!WIN || present || known) return Promise.resolve(true);
-  const remember = () => {
-    try { localStorage.setItem('ce-send-ticonnect', 'yes'); } catch { /* private mode */ }
-  };
-  return modal(`<h2>Is TI Connect CE installed?</h2>
-      <p>On Windows, your calculator only shows up once TI Connect CE, TI's own software, is installed on this computer.</p>
-      <p class="ce-modal-actions"><button type="button" class="ce-modal-go" data-v="yes">Yes, it's installed</button>
-      <button type="button" class="ce-modal-alt" data-v="no">No, or I'm not sure</button></p>`,
-  (d, done) => {
-    d.querySelector('[data-v="yes"]').onclick = () => { remember(); done(true); };
-    d.querySelector('[data-v="no"]').onclick = () => {
-      d.innerHTML = `<h2>Install TI Connect CE first</h2>
-          <ol><li><a href="${TICONNECT_URL}" target="_blank" rel="noopener nofollow">Download TI Connect CE from TI</a> and run the installer.</li>
-          <li>If it opens, close it. This page can't reach the calculator while it's open.</li>
-          <li>Come back to this tab and click below.</li></ol>
-          <p class="ce-modal-actions"><button type="button" class="ce-modal-go">It's installed</button></p>`;
-      d.querySelector('.ce-modal-go').onclick = () => { remember(); done(true); };
-    };
-  });
-}
 
 // Resolves how the prompt closed: 'installer' (the link, which navigates on),
 // 'send_anyway', or 'cancel' (Escape or a click outside).
@@ -746,7 +684,6 @@ async function run({ file, label, say, show }) {
       track('ce_send_fail', { game, reason: failReason(err), page, ...refusedAt(err), ...(err?.defrag ? { defrag: 1 } : {}), ...(stall ? { open_detail: stall } : {}) });
       if (linkDead(err)) await drop();
       // A send that stopped part way may have left files, which Delete offers to remove.
-      // On the math page a copy it may have changed is no longer known to be ours.
       else if (deleteOn() || contentsWatched()) {
         if (calc) calc.owned = ownedAfterFailedSend(calc.owned, err, entries.map(e => e.name));
         await refreshRows();
@@ -757,11 +694,6 @@ async function run({ file, label, say, show }) {
     track('ce_send_success', { game, outcome: sendOutcome(r), route: r.route, page, ...(r.rechecked ? { retried: 1 } : {}), ...(r.defrag ? { defrag: 1 } : {}) });
     // A game that just arrived gets stars too; a vote on it carries the minutes since this send.
     if (!r.replaced.length) rememberSend('ce:' + file);
-    // A math program read back whole as a version the site served is ours, so its card turns to Delete.
-    if (page === 'math' && deleteOn() && byContent()) {
-      const owned = await ownedAfterSend(calc?.owned, r, entries, await ownNow());
-      if (calc) calc.owned = owned;
-    }
     if (deleteOn() || contentsWatched()) await refreshRows();
     say('');
     const partial = r.leftOut.length || r.added.length ? partsHtml(r, listed, main?.name, label) : null;
@@ -1091,7 +1023,7 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
   if (busy || !(link && calc)) return;
   // The files the game writes while it runs (high scores, settings), from the
   // games list; without the list, the game's own files only.
-  const saves = byContent() ? [] : ((await capped(loadGames(), 5000).catch(() => null))?.find(g => g.file === file)?.saves ?? []);
+  const saves = (await capped(loadGames(), 5000).catch(() => null))?.find(g => g.file === file)?.saves ?? [];
   if (await askDelete(label) !== 'delete' || busy) return;
   if (space && calc && calc !== space.calc) return;
   // After a delete from the out-of-space list, the refused game is one click
@@ -1121,11 +1053,7 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
     const files = await bundle(file, label);
     const main = collectEntries(files).filter(e => PROGRAMS.includes(e.type)).at(-1);
     if (main) game = main.name;
-    // The math page deletes only a version the site served, read back again
-    // now; without its list entry, nothing (own: []).
-    const r = byContent()
-      ? await deleteGame(link, files, { keep: KEEP, own: [await mathEntry(file)].filter(Boolean) })
-      : await deleteGame(link, files, { keep: KEEP, saves });
+    const r = await deleteGame(link, files, { keep: KEEP, saves });
     // Both in one tick, so each card checks once: its presence follows `rows` and `owned`.
     if (calc) {
       calc.owned = ownedAfterDelete(calc.owned, r);
@@ -1136,9 +1064,6 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
     if (r.deleted.length) {
       track('ce_delete', withVia(deleteParams({ ...from, game, outcome: 'deleted', bytes: r.bytes })));
       outcome(`<p>${esc(label)} was deleted from your calculator.</p>`, 'ok', { game, label, os, route, lastReason });
-    } else if (r.notOurs?.length) {
-      track('ce_delete', withVia(deleteParams({ ...from, game, outcome: 'not_ours' })));
-      outcome(`<p>The ${esc(r.notOurs[0].name)} on your calculator isn't the one from this page, so it wasn't deleted.</p>`, 'warn');
     } else {
       track('ce_delete', withVia(deleteParams({ ...from, game, outcome: 'nothing' })));
       outcome(`<p>${esc(label)} isn't on your calculator.</p>`, 'warn');
@@ -1157,7 +1082,7 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
 }
 
 // Delete from calculator under the arrow, before a calculator is connected:
-// connect as Send does (the TI Connect CE question, the picker, the same
+// connect as Send does (the picker, the same
 // failure words through `failed`, without the file, which a failed Delete
 // never offers either), then the card's own Delete when the listing has its
 // game, by the rule the card's main button follows (`fetchGame` as its
@@ -1730,7 +1655,7 @@ function mount() {
   here = here.replace(/\/{2,}/g, '/');
   const at = path => here === path || here === path + 'index.html';
   // A tag that carries the math list makes this the math page wherever it is
-  // served, so its Delete can only go by content.
+  // served.
   // data-ce-page="program" names a program's own page, wherever it is served.
   page = OWN_URL ? 'math' : ['hub', 'game', 'math', 'program'].includes(SETUP.cePage) ? SETUP.cePage : at(HUB) ? 'hub' : at(MATH) ? 'math' : 'game';
   watchHelp(document);

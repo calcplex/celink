@@ -23,7 +23,7 @@ test('a raw packet is a 4-byte size, a type and the data', () => {
   assert.equal(decodeRaw(fromHex('00 00 00 04 01 00')), null, 'an incomplete packet');
 });
 
-test('observed on hardware: the mode ping goes as one type 4 raw packet', async () => {
+test('taken by a CE: the mode ping goes as one type 4 raw packet', async () => {
   const { sim } = await connect();
   assert.deepEqual(dataPackets(sim, 'out').map(hex), ['00 00 00 10 04 00 00 00 0A 00 01 00 03 00 01 00 00 00 00 07 D0']);
 });
@@ -112,7 +112,7 @@ async function sendsWithin(allocation, perPacket) {
   noViolations(sim);
 }
 
-test('observed on hardware: an allocation of 1023 means 1018 data bytes a packet', async () => {
+test('observed on hardware: an allocation of 1023 means 1018 data bytes a packet, the size libticalcs clamps a CE to', async () => {
   await sendsWithin(1023, 1018);
 });
 
@@ -142,7 +142,7 @@ test('a buffer size request in place of an acknowledgement is answered and used'
   noViolations(sim);
 });
 
-test('a buffer size request above 1024 is answered with the size asked for, and packets stay at 1018', async () => {
+test('a buffer size request above 1023 is answered with 1023, and packets stay at 1018', async () => {
   const { sim, link } = await connect({ renegotiate: { afterPackets: 3, size: 2048 } });
   const e = makeEntry({ name: 'RENEG', type: TYPE.APPVAR, body: patterned(4000, 5) });
   await link.send(e);
@@ -150,7 +150,7 @@ test('a buffer size request above 1024 is answered with the size asked for, and 
   assert.equal(link.bufferSize, 1018);
   const out = written(sim);
   const answer = out.findIndex(p => p[4] === 2);
-  assert.equal(hex(out[answer]), '00 00 00 04 02 00 00 08 00', 'the host answered 2048');
+  assert.equal(hex(out[answer]), '00 00 00 04 02 00 00 03 FF', 'the host answered 1023');
   assert.ok(out.slice(answer + 1).every(p => p.length <= 1023));
   noViolations(sim);
 });

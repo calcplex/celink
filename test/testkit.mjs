@@ -133,3 +133,25 @@ export async function rawHost(options) {
   };
   return host;
 }
+
+/**
+ * An operating system file shaped like TI's for the TI-84 Plus CE: a signed
+ * header naming `version`, FF FF FF FF where the header ends (offset 256), a
+ * body of `size` bytes in all that names itself "BASE Code ...", then two
+ * signature fields. The signature is filler: only a calculator could check it.
+ */
+export function osFile({ version = '5.4.0.0034', minimum = '5.3.6', size = 20000, keyId = [0x13, 0x00], text = version,
+  signed = true, deviceType = 0x73, hardwareId = 0x13, dataType = 0x23 } = {}) {
+  const [a, b, c, build] = version.split('.').map(Number);
+  const [ma, mb, mc] = minimum.split('.').map(Number);
+  const fields = bytesOf(appField(0x8012, keyId), appField(0x8021, [a]), appField(0x8032, [build & 0xFF, build >> 8]),
+    appField(0x80A1, [0x07]), appField(0x80C2, [0x01, 0x00]), appField(0x80D6, [c, b, a, mc, mb, ma]), appField(0x80E6, [c, b, a, mc, mb, ma]));
+  const body = new Uint8Array(size - 6);
+  body.set(fields);
+  body.set([0xFF, 0xFF, 0xFF, 0xFF], 250);
+  body.set(patterned(size - 6 - 254, size).map(x => (x === 0xFF ? 0xFE : x)), 254);
+  body.set(utf8(`BASE Code ${text}`), 400);
+  const image = bytesOf(0x80, 0x0F, be32(size - 6), body);
+  const signature = signed ? bytesOf(appField(0x023E, patterned(256, 7)), appField(0x024D, patterned(128, 9))) : [];
+  return appSection({ data: bytesOf(image, signature), name: 'basecode', dataType, hardwareId, deviceType });
+}
