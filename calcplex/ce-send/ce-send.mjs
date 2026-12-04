@@ -31,7 +31,8 @@
 // stars under its card.
 // A game too big to ever start on the connected calculator (OS 5.2 and
 // earlier) is never sent: its own page says so on connect, with its Send
-// greyed out and no stars, and a Send anywhere else answers the same.
+// greyed out and no stars, and a Send anywhere else answers the same. Neither
+// page offers that calculator its download.
 // Without WebUSB, or on a phone, the page keeps its download buttons only.
 // Another script on the page (a help panel, say) can follow what is on the
 // connected calculator: see announceContents below.
@@ -554,6 +555,18 @@ async function needsNewerOs(os, rows, file, label) {
   return below ? osFloorText(floor) : '';
 }
 
+// Whether the game in `file`, as this site serves it, could never start on
+// the connected calculator (needsNewerOs), asked once per connect; `keep`
+// gets the line. Only OS 5.2 and earlier fetch the download for it. Its card
+// then offers that calculator no download.
+function neverStarts(file, label, repaint, keep = text => text) {
+  return presenceTracker({
+    rowsNow: () => (link && calc ? calc : null),
+    check: c => needsNewerOs(c.os, null, file, label).then(keep),
+    repaint,
+  });
+}
+
 // toString( (EF 97) came with OS 5.2: a TI-Basic program that uses it stops
 // with a VERSION error on 5.1 and earlier, so a Send there sends nothing.
 const NEEDS_OS_52_TEXT = 'This program needs OS 5.2 or newer.';
@@ -639,8 +652,14 @@ async function run({ file, label, say, show }) {
   try {
     const c = await connect(say);
     say(`Getting ${label}…`);
-    const files = await bundle(file, label);
-    const entries = collectEntries(files);
+    let files, entries;
+    try {
+      files = await bundle(file, label);
+      entries = collectEntries(files);
+    } catch (err) {
+      track('ce_send_fail', { game: label.slice(0, 20), reason: failReason(err), page });
+      throw err;
+    }
     const asm = entries.some(isAssembly);
     const main = entries.filter(e => PROGRAMS.includes(e.type)).at(-1);
     const game = main ? main.name : label.slice(0, 20);
@@ -925,7 +944,7 @@ function whyHtml() {
 function wireWhy(box, { game, label, os, route, lastReason }) {
   const line = box.querySelector('.ce-why');
   if (!line) return;
-  const report = deleteReasonReporter({ game, page, lastReason });
+  const report = deleteReasonReporter({ game, page, lastReason, os });
   line.addEventListener('click', e => {
     const pick = e.target.closest('[data-why]');
     if (!pick || !report(pick.dataset.why)) return;
@@ -1044,9 +1063,9 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
   busy = true;
   changed();
   const lastReason = space?.lastReason;
-  const from = { page, route: calc.route, lastReason };
-  const withVia = params => (via ? { ...params, from: via } : params);
   const { os, route } = calc;
+  const from = { page, route, os, lastReason };
+  const withVia = params => (via ? { ...params, from: via } : params);
   let game = label.slice(0, 20);
   try {
     say(`Deleting ${label}…`);
@@ -1104,7 +1123,7 @@ async function removeFirst({ file, label, say, show, fetchGame, failed }) {
   }
   const game = await gameName(file, label).catch(() => label.slice(0, 20));
   if (!calc) return;
-  track('ce_delete', { ...deleteParams({ page, route: calc.route, game, outcome: 'nothing' }), from: 'menu' });
+  track('ce_delete', { ...deleteParams({ page, route: calc.route, os: calc.os, game, outcome: 'nothing' }), from: 'menu' });
   show(`<p>${esc(label)} isn't on your calculator.</p>`, 'warn');
 }
 
@@ -1199,6 +1218,7 @@ function mountGame() {
   const file = decodedHref(a);
   const label = (a.textContent.split('|')[0] || '').trim() || 'This game';
   const href = esc(a.getAttribute('href'));
+  const old = a.closest('.wp-block-button') || a;
   const built = document.getElementById('ce-conn');
   const card = built || document.createElement('div');
   card.className = 'ce-conn is-leaf';
@@ -1208,7 +1228,7 @@ function mountGame() {
     <div class="ce-leaf-actions"></div>${SC.hintHtml(SETUP)}
     <p class="msg sub ce-leaf-progress" aria-live="polite"></p>
     <div class="ce-leaf-result" hidden></div>`;
-  if (!built) (a.closest('.wp-block-button') || a).after(card);
+  if (!built) old.after(card);
   watchDownloads(document);
   const msg = card.querySelector('.ce-leaf-msg');
   const actions = card.querySelector('.ce-leaf-actions');
@@ -1268,19 +1288,17 @@ function mountGame() {
     check: rows => needsNewerOs(calc?.os, rows, file, label).then(keep),
     repaint: () => paint(),
   });
-  // Whether this game, as this site serves it, could never start on the
-  // connected calculator: asked once per connect. Its Send then stays greyed out.
-  const never = presenceTracker({
-    rowsNow: () => (link && calc ? calc : null),
-    check: c => needsNewerOs(c.os, null, file, label).then(keep),
-    repaint: () => paint(),
-  });
+  // Whether this game could never start on the connected calculator: its Send
+  // then stays greyed out, and its download goes.
+  const never = neverStarts(file, label, () => paint(), keep);
+  let withheld = false;
   const rate = mountRate(card, { file, label, demo: DEMO_RATE });
   const paint = () => {
     const connected = !!(link && calc);
     const onCalc = connected && here();
     const stuck = onCalc && floor();
-    const refused = connected && !onCalc && never();
+    const under = connected && never();
+    const refused = !onCalc && under;
     // No stars for a game the card says can never start here.
     rate(onCalc && !stuck);
     // Send first, a DOWNLOAD_FIRST game: its download is step one, in Connect's place.
@@ -1292,23 +1310,25 @@ function mountGame() {
     const kind = statusKind();
     card.className = 'ce-conn is-leaf' + (kind ? ' ' + kind : outcome === 'bad' ? ' bad' : '');
     const want = gated ? 'gate' : !connected ? 'connect' : onCalc ? 'delete' : 'send';
-    if (want !== mode) {
+    old.style.display = under ? 'none' : '';
+    if (want !== mode || under !== withheld) {
       mode = want;
+      withheld = under;
       // Send first: the gate's download, then every state is the split, the
       // download under its arrow (the page's HTML already holds the Connect
       // one in these words).
       if (mode === 'gate') {
         actions.innerHTML = `<a class="ce-conn-go ce-gate-go" href="${href}"${downloadLinkAttrs()}>Download ${esc(label)}</a>`;
       } else if (mode === 'delete' || FIRST) {
-        actions.innerHTML = `<div class="ce-split ce-leaf-split${mode === 'delete' ? ' is-delete' : ''}">${splitHtml(mode, { href, label, dl: FIRST ? firstLabel(file) : '', remove: deleteOn() })}</div>`;
+        actions.innerHTML = `<div class="ce-split ce-leaf-split${mode === 'delete' ? ' is-delete' : ''}">${splitHtml(mode, { href: under ? '' : href, label, dl: FIRST ? firstLabel(file) : '', remove: deleteOn() })}</div>`;
         wireSplit(actions.firstElementChild, mode, { send: mode === 'connect' ? go : send, remove, removeFirst: removeHere });
       } else {
         actions.innerHTML = `<button type="button" class="ce-conn-go">${mode === 'send' ? 'Send to calculator' : 'Connect your calculator'}</button>`;
         actions.firstElementChild.onclick = go;
       }
     }
-    // A game that can never start here keeps its Send greyed out; the arrow (the download) works.
-    actions.querySelectorAll('button').forEach(b => { b.disabled = busy || connecting || (refused && !b.classList.contains('ce-split-arrow')); });
+    // A game that can never start here keeps its Send greyed out.
+    actions.querySelectorAll('button').forEach(b => { b.disabled = busy || connecting || refused; });
     SC.showHint(card, !connected && !gated && outcome !== 'bad');
   };
   listeners.add(paint);
@@ -1414,10 +1434,11 @@ function watchMenus() {
 // arrow offers the rest. 'download' (no calculator yet), 'send', or 'delete'
 // (the game is on the calculator: Send again comes first under the arrow).
 // `remove`: before a calculator is connected ('connect', 'download'), Delete
-// from calculator comes last under the arrow (removeFirst).
+// from calculator comes last under the arrow (removeFirst). No `href`: no
+// download under the arrow, and no arrow with nothing under it.
 function splitHtml(mode, { href, label, dl = '', remove = false }) {
   const button = 'wp-block-button__link no-border-radius';
-  const download = `<a role="menuitem" href="${href}"${downloadLinkAttrs()}>${esc(dl || 'Download file')}</a>`;
+  const download = href ? `<a role="menuitem" href="${href}"${downloadLinkAttrs()}>${esc(dl || 'Download file')}</a>` : '';
   const removeItem = remove ? '<button type="button" role="menuitem" class="ce-split-remove">Delete from calculator</button>' : '';
   const [main, items] = {
     connect: [`<button type="button" class="${button} ce-split-main">Connect your calculator</button>`, download + removeItem],
@@ -1427,6 +1448,7 @@ function splitHtml(mode, { href, label, dl = '', remove = false }) {
     delete: [`<button type="button" class="${button} ce-split-main ce-danger" aria-label="Delete ${esc(label)} from calculator">Delete</button>`,
       `<button type="button" role="menuitem" class="ce-split-send">${esc(SEND_AGAIN.text)}</button>${download}`],
   }[mode];
+  if (!items) return main;
   return main
     + `<button type="button" class="${button} ce-split-arrow" aria-label="More ways to get ${esc(label)}" aria-haspopup="menu" aria-expanded="false">${ARROW}</button>`
     + `<div class="ce-split-menu" role="menu" hidden>${items}</div>`;
@@ -1437,7 +1459,7 @@ function splitHtml(mode, { href, label, dl = '', remove = false }) {
 function wireSplit(split, mode, { send, remove, removeFirst: first }) {
   const arrow = split.querySelector('.ce-split-arrow');
   const menu = split.querySelector('.ce-split-menu');
-  arrow.onclick = () => {
+  if (arrow) arrow.onclick = () => {
     const open = menu.hidden;
     closeMenus(menu);
     menu.hidden = !open;
@@ -1551,14 +1573,20 @@ function mountSplit(card, a) {
   const here = app ? () => false : presence(file, label, () => paint(), { fetchGame: page === 'math' });
   // Send-only cards (data-ce-split="off") never offer stars, so they get no row.
   const rate = swap ? () => {} : mountRate(status, { file, label, demo: DEMO_RATE && card === document.querySelector('.wp-block-media-text') });
+  // A game that could never start on the connected calculator: no download
+  // under the arrow (its Send answers why). The math page's programs have no such floor.
+  const never = app || page === 'math' ? () => false : neverStarts(file, label, () => paint());
+  let withheld = false;
   const paint = () => {
     if (swap) return paintSwap();
     const want = !(link && calc) ? 'download' : here() ? 'delete' : 'send';
+    const under = want !== 'download' && never();
     rate(want === 'delete');
-    if (want !== mode) {
+    if (want !== mode || under !== withheld) {
       mode = want;
+      withheld = under;
       split.classList.toggle('is-delete', mode === 'delete');
-      split.innerHTML = splitHtml(mode, { href, label, remove: deleteOn() && !app });
+      split.innerHTML = splitHtml(mode, { href: under ? '' : href, label, remove: deleteOn() && !app });
       wireSplit(split, mode, { send, remove, removeFirst: removeHere });
     }
     // The connect on load opens the calculator too: a click then would open it twice.

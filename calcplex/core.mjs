@@ -1115,13 +1115,16 @@ export function startReporter(send = track) {
   };
 }
 
+// `os`, the connected calculator's OS as it reads it, as evo_os; none, no evo_os.
+const osParam = os => (typeof os === 'string' && os ? { evo_os: os } : {});
+
 /**
  * ce_delete's parameters: freed_kb for a delete, reason and at for a
  * failure, last_reason (the send refusal's reason) for a delete offered by
- * the out-of-space list.
+ * the out-of-space list, and the calculator's OS (osParam).
  */
-export function deleteParams({ game, page, route, outcome, bytes = 0, err, lastReason }) {
-  const params = { game, page, route, outcome };
+export function deleteParams({ game, page, route, outcome, bytes = 0, err, lastReason, os }) {
+  const params = { game, page, route, outcome, ...osParam(os) };
   if (outcome === 'deleted') params.freed_kb = Math.ceil(bytes / 1024);
   if (outcome === 'failed') Object.assign(params, { reason: failReason(err) }, refusedAt(err), stallDetail(err) ? { open_detail: stallDetail(err) } : {});
   if (lastReason) params.last_reason = lastReason;
@@ -1133,9 +1136,9 @@ export function deleteParams({ game, page, route, outcome, bytes = 0, err, lastR
 export const DELETE_REASONS = [['didnt_work', "It didn't work"], ['didnt_like', "Didn't like it"], ['done', 'Done with it'], ['need_space', 'Need space']];
 
 /** ce_delete_reason's parameters, or null for a choice outside DELETE_REASONS. */
-export function deleteReasonParams({ game, page, choice, lastReason }) {
+export function deleteReasonParams({ game, page, choice, lastReason, os }) {
   if (!DELETE_REASONS.some(([id]) => id === choice)) return null;
-  return { game, page, choice, ...(lastReason && { last_reason: lastReason }) };
+  return { game, page, choice, ...(lastReason && { last_reason: lastReason }), ...osParam(os) };
 }
 
 /**
@@ -1143,10 +1146,10 @@ export function deleteReasonParams({ game, page, choice, lastReason }) {
  * the first choice in DELETE_REASONS and ignores every later call. True
  * when it sent.
  */
-export function deleteReasonReporter({ game, page, lastReason }, send = track) {
+export function deleteReasonReporter({ game, page, lastReason, os }, send = track) {
   let sent = false;
   return choice => {
-    const params = sent ? null : deleteReasonParams({ game, page, choice, lastReason });
+    const params = sent ? null : deleteReasonParams({ game, page, choice, lastReason, os });
     if (!params) return false;
     sent = true;
     send('ce_delete_reason', params);
@@ -1172,13 +1175,12 @@ const wholeStars = n => Number.isInteger(n) && n >= 1 && n <= RATE_STARS;
  * ce_rate's parameters, or null for anything but a whole number of stars from
  * 1 to 5. `from`, the vote it replaces, makes the choice a change ('4to2'),
  * which counts as one vote moved from 4 to 2; the same stars again is null.
- * `os`, the connected calculator's OS as it reads it, goes out as evo_os like
- * the other events'; no calculator connected sends no evo_os.
+ * `os` goes out as evo_os (osParam).
  */
 export function rateParams({ game, page, stars, from = 0, since = null, os = '' }) {
   if (!wholeStars(stars) || !game) return null;
   const tag = sentTag(since);
-  const calcOs = typeof os === 'string' && os ? { evo_os: os } : {};
+  const calcOs = osParam(os);
   if (!from) return { game, page, choice: String(stars) + tag, ...calcOs };
   if (!wholeStars(from) || from === stars) return null;
   return { game, page, choice: `${from}to${stars}${tag}`, ...calcOs };

@@ -859,7 +859,7 @@ async function readZip(bytes, include) {
     if (!CALC_FILE.test(path) || /(^|\/)__MACOSX\//.test(path)) continue;
     if (include && !include.includes(path)) continue;
     const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
-    const data = await inflate(bytes.subarray(start, start + packed), method, path);
+    const data = await inflate(bytes.subarray(start, start + packed), method, path, size);
     if (data.length !== size || crc32(data) !== crc) throw refusal('BAD_FILE', `${path} in the game download is damaged. Try again in a moment.`);
     found.set(path, data);
   }
@@ -870,11 +870,119 @@ async function readZip(bytes, include) {
   return [...found.values()];
 }
 
-async function inflate(raw, method, path) {
+async function inflate(raw, method, path, size) {
   if (method === 0) return raw.slice();
   if (method !== 8) throw refusal('BAD_FILE', `${path} is packed in a way this page cannot read.`);
-  const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  let inflater;
+  try {
+    inflater = new DecompressionStream('deflate-raw');
+  } catch {
+    // 'deflate-raw' came in Chrome 103; earlier Chrome has WebUSB without it.
+    return inflateRaw(raw, size);
+  }
+  const stream = new Blob([raw]).stream().pipeThrough(inflater);
   return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+const LENGTH_BASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+const LENGTH_EXTRA = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+const DIST_BASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+const DIST_EXTRA = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+const CODE_LENGTH_ORDER = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+
+// The Huffman decoding below follows puff.c (zlib's contrib/puff), Copyright (C) 2002-2013 Mark Adler.
+// A canonical Huffman code from its code lengths: how many codes of each
+// length, and the symbols in code order.
+function huffman(lengths) {
+  const counts = new Uint16Array(16), offsets = new Uint16Array(16), symbols = new Uint16Array(lengths.length);
+  for (const n of lengths) counts[n]++;
+  for (let n = 1; n < 15; n++) offsets[n + 1] = offsets[n] + counts[n];
+  lengths.forEach((n, symbol) => { if (n) symbols[offsets[n]++] = symbol; });
+  return { counts, symbols };
+}
+
+// Raw deflate (RFC 1951) into at most `size` bytes. Data that does not decode
+// throws a RangeError, as a read past the end of the zip does.
+function inflateRaw(raw, size) {
+  const out = new Uint8Array(size);
+  let pos = 0, held = 0, count = 0, o = 0;
+  const bad = () => new RangeError('Bad deflate data');
+  const bits = n => {
+    for (; count < n; count += 8) {
+      if (pos >= raw.length) throw bad();
+      held |= raw[pos++] << count;
+    }
+    const v = held & ((1 << n) - 1);
+    held >>>= n;
+    count -= n;
+    return v;
+  };
+  const decode = ({ counts, symbols }) => {
+    let code = 0, first = 0, index = 0;
+    for (let n = 1; n < 16; n++) {
+      code |= bits(1);
+      if (code - first < counts[n]) return symbols[index + code - first];
+      index += counts[n];
+      first = (first + counts[n]) << 1;
+      code <<= 1;
+    }
+    throw bad();
+  };
+  let last;
+  do {
+    last = bits(1);
+    const type = bits(2);
+    if (type === 0) {
+      held = count = 0;
+      if (pos + 4 > raw.length) throw bad();
+      const length = raw[pos] | raw[pos + 1] << 8;
+      if (length !== (~(raw[pos + 2] | raw[pos + 3] << 8) & 0xFFFF) || pos + 4 + length > raw.length || o + length > size) throw bad();
+      out.set(raw.subarray(pos + 4, pos + 4 + length), o);
+      pos += 4 + length;
+      o += length;
+      continue;
+    }
+    let lit, dist;
+    if (type === 1) {
+      lit = huffman(Array.from({ length: 288 }, (_, i) => (i < 144 ? 8 : i < 256 ? 9 : i < 280 ? 7 : 8)));
+      dist = huffman(new Array(30).fill(5));
+    } else if (type === 2) {
+      const nlit = bits(5) + 257, ndist = bits(5) + 1, ncode = bits(4) + 4;
+      const order = new Array(19).fill(0);
+      for (let i = 0; i < ncode; i++) order[CODE_LENGTH_ORDER[i]] = bits(3);
+      const lengthCode = huffman(order);
+      const lengths = [];
+      while (lengths.length < nlit + ndist) {
+        const symbol = decode(lengthCode);
+        if (symbol < 16) lengths.push(symbol);
+        else {
+          if (symbol === 16 && !lengths.length) throw bad();
+          const [value, repeat] = symbol === 16 ? [lengths[lengths.length - 1], 3 + bits(2)] : symbol === 17 ? [0, 3 + bits(3)] : [0, 11 + bits(7)];
+          if (lengths.length + repeat > nlit + ndist) throw bad();
+          for (let i = 0; i < repeat; i++) lengths.push(value);
+        }
+      }
+      lit = huffman(lengths.slice(0, nlit));
+      dist = huffman(lengths.slice(nlit));
+    } else throw bad();
+    for (;;) {
+      const symbol = decode(lit);
+      if (symbol === 256) break;
+      if (symbol < 256) {
+        if (o >= size) throw bad();
+        out[o++] = symbol;
+        continue;
+      }
+      const l = symbol - 257;
+      if (l > 28) throw bad();
+      const length = LENGTH_BASE[l] + bits(LENGTH_EXTRA[l]), d = decode(dist);
+      if (d > 29) throw bad();
+      const back = DIST_BASE[d] + bits(DIST_EXTRA[d]);
+      if (back > o || o + length > size) throw bad();
+      for (let i = 0; i < length; i++, o++) out[o] = out[o - back];
+    }
+  } while (!last);
+  return out.subarray(0, o);
 }
 
 let crcTable;
