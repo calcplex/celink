@@ -210,10 +210,11 @@ const steps = list => `<ol>${list.map(s => `<li>${s(tiLink)}</li>`).join('')}</o
  * again button is .ce-connect-again), 'card' (a hub card's message, whose
  * button is the card's .ce-send-again: connect, then send), or 'panel' (the
  * hub's connect panel, whose own button sits under it and reads Connect again).
- * `dl` is the page's "Download the file instead", kept under the fix.
+ * `dl` is the page's "Download the file instead", kept under the fix;
+ * `href` is the page's own link to `file`.
  */
 export function failPanel(err, ctx = {}) {
-  const { where = 'game', page = 'game', setup = {}, file = '', label = '', dl = '' } = ctx;
+  const { where = 'game', page = 'game', setup = {}, file = '', href = encodeURI(file), label = '', dl = '' } = ctx;
   const twin = setup.ceEvoTwin && setup.ceEvoName ? { href: setup.ceEvoTwin, name: setup.ceEvoName } : null;
   const kind = failKind(err, { ...ctx, twin: !!twin });
   if (!kind) return null;
@@ -243,7 +244,7 @@ export function failPanel(err, ctx = {}) {
       const t = w.chromeosBlocked;
       const what = page === 'math' ? 'program' : 'game';
       const go = file
-        ? `<p>${esc(t.file)}</p><p class="ce-fail-dl ce-fix-dl"><a href="${esc(encodeURI(file))}" data-google-vignette="false">${esc(t.button(label))}</a></p>`
+        ? `<p>${esc(t.file)}</p><p class="ce-fail-dl ce-fix-dl"><a href="${esc(href)}" data-google-vignette="false">${esc(t.button(label))}</a></p>`
         : `<p>${esc(t.list(what))}</p>`;
       return box(`<p><strong>${esc(t.lead)}</strong> ${esc(t.why)}</p>${go}`, { retry: false });
     }

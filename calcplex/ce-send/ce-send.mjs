@@ -138,16 +138,25 @@ const downloadLinkAttrs = () =>
 // TI-84 Evo, sent to its own page). Then, with data-ce-feedback on the tag,
 // "Tell us what happened" (tellHtml).
 const failDownload = (file, err) => (FIRST && failReason(err) !== 'evo'
-  ? `<p class="ce-fail-dl"><a href="${esc(encodeURI(file))}"${downloadLinkAttrs()}>Download the file instead</a></p>` : '') + tellHtml(err, file);
+  ? `<p class="ce-fail-dl"><a href="${esc(fileHref(file))}"${downloadLinkAttrs()}>Download the file instead</a></p>` : '') + tellHtml(err, file);
 // The feedback link (feedback-box.mjs failLinkHtml), tagged with the reason and
 // whether the connect or the send failed (connectFails), named by the file.
 const TELL = SETUP.ceFeedback != null;
 const tellHtml = (err, file = '') => (TELL ? failLinkHtml(file.split('/').pop().replace(/\.(8xg|8xp|zip)$/i, ''), {
   what: connectFails.has(err) ? 'connect' : 'send', reason: failReason(err), os: calc?.os ?? '', route: calc?.route ?? '',
 }) : '');
+// The file a download link names, without the build's ?v= stamp; links
+// painted here for that file take the page's own href, stamp and all.
+const pageHrefs = new Map();
 const decodedHref = a => {
-  try { return decodeURI(a.getAttribute('href')); } catch { return a.getAttribute('href'); }
+  const raw = a.getAttribute('href');
+  const href = raw.split('?')[0];
+  let file;
+  try { file = decodeURI(href); } catch { file = href; }
+  pageHrefs.set(file, raw);
+  return file;
 };
+const fileHref = file => pageHrefs.get(file) ?? encodeURI(file);
 
 const downloaded = new Set();
 function markDownloaded(file) {
@@ -176,7 +185,7 @@ function watchDownloads(root) {
 }
 
 async function gameFiles(file, label) {
-  const response = await fetch(file);
+  const response = await fetch(file, { cache: 'no-cache' });
   if (!response.ok) throw refusal('FETCH', `Couldn't get ${label} from this site. Try again in a moment.`);
   const bytes = new Uint8Array(await response.arrayBuffer());
   return /\.zip$/i.test(file) ? unpackZip(bytes) : [bytes];
@@ -292,7 +301,7 @@ const lostText = () => (programWords() ? LOST_TEXT_MATH : LOST_TEXT);
 // tab in sessionStorage.
 const stalls = stallLog(() => window.sessionStorage);
 // Connect v2: a failed connect's fix in the card (sendconnect.mjs), or null for the usual words.
-const fixHtml = (err, where, file = '', label = '') => SC.failPanel(err, { where, page, win: WIN, cros: CROS, installerTab: wentToInstaller, file, label, dl: file ? failDownload(file, err) : '', setup: SETUP });
+const fixHtml = (err, where, file = '', label = '') => SC.failPanel(err, { where, page, win: WIN, cros: CROS, installerTab: wentToInstaller, file, href: file ? fileHref(file) : '', label, dl: file ? failDownload(file, err) : '', setup: SETUP });
 const OUTCOME_TEXT = {
   no_device: "No calculator was picked. Make sure it's plugged in and turned on, then try again. Not in the list? Try a different USB cable; charge-only cables won't work.",
   open_failed: "Couldn't connect. Close anything else using the calculator (like TI Connect CE or another tab), unplug it and plug it back in, then try again.",
@@ -636,13 +645,13 @@ async function run({ file, label, say, show }) {
     // This site's own hub (a tag with no data-ce-* layout setup): the same
     // neutral first step in the card's message, with the card's download.
     if (!SETUP.cePage) {
-      const box = show(`<p>${GATE_TEXT(label)}</p><p><a class="ce-gate-go" href="${esc(encodeURI(file))}"${downloadLinkAttrs()}>Download ${esc(label)}</a></p>`, 'gate');
+      const box = show(`<p>${GATE_TEXT(label)}</p><p><a class="ce-gate-go" href="${esc(fileHref(file))}"${downloadLinkAttrs()}>Download ${esc(label)}</a></p>`, 'gate');
       // After the click's own download, the message says what comes next.
       box?.querySelector('.ce-gate-go')?.addEventListener('click', () =>
         setTimeout(() => show(`<p>${GATE_SEND}</p>`, 'gate'), 0));
       return;
     }
-    show(`<p>${gate(t => `<a href="${esc(encodeURI(file))}" class="ce-gate-dl"${downloadLinkAttrs()}><strong>${t}</strong></a>`)}</p>`, 'warn');
+    show(`<p>${gate(t => `<a href="${esc(fileHref(file))}" class="ce-gate-dl"${downloadLinkAttrs()}><strong>${t}</strong></a>`)}</p>`, 'warn');
     return;
   }
   busy = true;
@@ -1213,7 +1222,7 @@ function mountRate(after, { file, label, demo = false }) {
 // card's split instead: Delete, and Send again under the arrow.
 function mountGame() {
   const a = [...document.querySelectorAll('.entry-content a[href^="/downloads/ce/"], main a[href^="/downloads/ce/"]')]
-    .find(el => /\.(8xg|8xp|zip)$/i.test(el.getAttribute('href')));
+    .find(el => /\.(8xg|8xp|zip)$/i.test(decodedHref(el)));
   if (!a) return;
   const file = decodedHref(a);
   const label = (a.textContent.split('|')[0] || '').trim() || 'This game';
@@ -1346,7 +1355,7 @@ function mountGame() {
 // Send only: no Delete, no arrow menu, no stars.
 function mountProgram() {
   const a = [...document.querySelectorAll('.entry-content a[href^="/downloads/ce/"], main a[href^="/downloads/ce/"]')]
-    .find(el => /\.(8xg|8xp|zip)$/i.test(el.getAttribute('href')));
+    .find(el => /\.(8xg|8xp|zip)$/i.test(decodedHref(el)));
   if (!a) return;
   const file = decodedHref(a);
   const label = (document.querySelector(SETUP.ceTitle || 'h1')?.textContent || '').trim() || 'This program';
@@ -1474,7 +1483,7 @@ function mountHub() {
   const what = page === 'math' ? 'program' : 'game';
   const cards = [...document.querySelectorAll(SETUP.ceCards || '.entry-content .wp-block-media-text')]
     .map(card => ({ card, a: card.querySelector('a[href^="/downloads/ce/"]') }))
-    .filter(x => x.a && /\.(8xg|8xp|zip)$/i.test(x.a.getAttribute('href')));
+    .filter(x => x.a && /\.(8xg|8xp|zip)$/i.test(decodedHref(x.a)));
   if (!cards.length) return;
   watchDownloads(document);
   mountPanel((SETUP.cePanel && cards[0].card.closest(SETUP.cePanel)) || cards[0].card, `Pick a ${what} below and click ${esc(SETUP.ceSendLabel || 'Send to calculator')}${/[.!?]$/.test(SETUP.ceSendLabel || '') ? '' : '.'}`);
