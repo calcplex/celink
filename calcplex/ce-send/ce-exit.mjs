@@ -15,7 +15,7 @@
 // calculators share, the counting and the feedback box.
 import { CELink, EVO_PRODUCT_ID } from '../../celink.mjs';
 import { TYPE, makeEntry } from '../../tifiles.mjs';
-import { isWindows, isChromeOS } from './core.mjs';
+import { isWindows, isChromeOS, openDetail } from './core.mjs';
 import * as SC from './sendconnect.mjs';
 
 export const BASE_NAME = 'EXITTEST';
@@ -145,6 +145,8 @@ export function transport({ usb, nav = globalThis.navigator } = {}) {
       await exitTestMode(CELink.fromDevice(device));
     },
     reason: reasonOf,
+    // where a failed exit died, as the CE pages' ce_connect_fail says it (open_security, claim_network...)
+    openDetail,
     // a closed list: the CE pages' connect help, never an error line
     isCancel: err => reasonOf(err) === 'no_device',
     isWrong: err => reasonOf(err) === 'evo',

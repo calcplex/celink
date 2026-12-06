@@ -25,7 +25,7 @@
 //   exit_test_mode_cancel {picker}        it closed with nothing picked
 //   exit_test_mode_wrong                  the other calculator was picked
 //   exit_test_mode_start                  the exit went to a picked calculator
-//   exit_test_mode_success {picker} / exit_test_mode_fail {reason, picker}
+//   exit_test_mode_success {picker} / exit_test_mode_fail {reason, open_detail, picker}
 //                                         unless the transport counts them itself
 //   exit_test_mode_feedback {reason}      a report was sent (the last outcome)
 //
@@ -178,7 +178,10 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
       try {
         await T.exit();
       } catch (err) {
-        if (!T.countsExit) track('exit_test_mode_fail', { reason: T.reason(err), ...(picker ? { picker } : {}) });
+        if (!T.countsExit) {
+          const detail = T.openDetail(err);
+          track('exit_test_mode_fail', { reason: T.reason(err), ...(detail && { open_detail: detail }), ...(picker ? { picker } : {}) });
+        }
         failed(err);
         return;
       }
