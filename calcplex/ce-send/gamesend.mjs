@@ -209,6 +209,8 @@ export const ROUTE_START = { v21: 'A', v3: 'prgm' };
 // name shorter than 8 characters (not seen, but it would hide the app).
 const listedName = (j, r) => (j.types.includes(TYPE.FLASH_APP) ? String(r.name).replace(/[\s\0]+$/, '') : r.name);
 const matches = (j, r) => listedName(j, r) === j.name && j.types.includes(r.type) && (j.size == null || r.size === j.size);
+// TI's Python app, by name and type only: its size changes with its version.
+const PYTHON_APP = { name: 'Python', types: [TYPE.FLASH_APP] };
 
 /**
  * The jailbreak tools a listing may show, as fixed labels: an app by name
@@ -266,6 +268,7 @@ export function ownedAfterDelete(owned, r) {
  * is read again after the listing (freeRamAgain). A listing that
  * times out (readyEach's `listing`) carries the calculator's `route`.
  * With `family`, the rest of the TI-84 Plus CE family is taken too (identify).
+ * `pythonApp` is whether the listing shows TI's Python app.
  */
 export async function inspect(openLink, { family = false } = {}) {
   const link = readyEach(openLink);
@@ -296,7 +299,7 @@ export async function inspect(openLink, { family = false } = {}) {
     }
     if (real) tools.push(j.tool);
   }
-  return { ...calc, tools, rows, owned: [] };
+  return { ...calc, tools, rows, owned: [], pythonApp: rows.some(r => matches(PYTHON_APP, r)) };
 }
 
 /**

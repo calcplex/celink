@@ -961,17 +961,20 @@ export function refusedAt(err) {
 // is 1 when free RAM first read 0 and was read again (gamesend.freeRamAgain);
 // a second 0 is unknown and sends no evo_ram_free. `ce_boot` is the boot code's
 // version as the calculator reports it (5.0.0.0089, 5.8.4.0058), sent only in
-// that shape.
+// that shape. `model` is python_app when the listing at connect shows TI's
+// Python app (inspect's `pythonApp`), no_python_app when it does not, and
+// absent when the calculator was not listed.
 const freeKB = bytes => (Number.isFinite(bytes) && bytes >= 0 ? Math.floor(bytes / 1024) : undefined);
 const BOOT = /^\d{1,3}\.\d{1,3}\.\d{1,3}(\.\d{4})?$/;
 // ce_lang: the calculator's language as parameter 0x0006 reads it (9 English,
 // 12 French), when the calculator gave one.
-export function calcParams({ os, model, home, ramFree, archiveFree, reread, boot, language }) {
+export function calcParams({ os, model, home, ramFree, archiveFree, reread, boot, pythonApp, language }) {
   const ram = freeKB(ramFree), arch = freeKB(archiveFree);
   return {
     evo_os: os, evo_hw: model, ...(typeof boot === 'string' && BOOT.test(boot) ? { ce_boot: boot } : {}), ...(home === undefined ? {} : { home: home ? 1 : 0 }),
     ...(ram === undefined ? {} : { evo_ram_free: ram }), ...(arch === undefined ? {} : { evo_arch_free: arch }),
     ...(reread ? { retried: 1 } : {}),
+    ...(pythonApp === undefined ? {} : { model: pythonApp ? 'python_app' : 'no_python_app' }),
     ...(Number.isInteger(language) ? { ce_lang: language } : {}),
   };
 }
