@@ -23,7 +23,10 @@ export function connectFailScreen({ reason, detail, windows, screen }) {
 /**
  * transport.connect(), after dropping a link that died. The device list still
  * opens first in the click: the dead link is closed alongside it and the open
- * waits for that close (in `beforeOpen`, which runs after the list).
+ * waits for that close (in `beforeOpen`, which runs after the list). The
+ * transport holds no device until the list returns one, so an earlier
+ * calculator leaving the bus meanwhile is not taken for the loss of the one
+ * being connected.
  */
 export async function connectAfresh(transport, { beforeOpen } = {}) {
   let closing = null;
@@ -33,6 +36,7 @@ export async function connectAfresh(transport, { beforeOpen } = {}) {
     transport.info = null;
     closing = dead ? dead.close().catch(() => {}) : null;
   }
+  transport.device = null;
   return transport.connect({
     beforeOpen: async () => {
       await closing;

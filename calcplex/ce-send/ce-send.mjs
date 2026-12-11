@@ -1273,6 +1273,7 @@ function mountGame() {
     clearResult();
     await connectFromClick(say, err => show(fixHtml(err, 'game', file, label) ?? `<p>${errorHtml(err)}</p>${failDownload(file, err)}`, 'bad'));
     say('');
+    connectFailed = outcome === 'bad';
   };
   const remove = () => removeGame({ file, label, say, show });
   const removeHere = () => {
@@ -1284,6 +1285,14 @@ function mountGame() {
     if (e.target.closest('.ce-close')) clearResult();
     else if (e.target.closest('.ce-send-again')) send();
     else if (e.target.closest('.ce-connect-again')) go();
+  });
+  // A failed Connect's box goes once a calculator is connected, on its own too.
+  let connectFailed = false;
+  listeners.add(() => {
+    if (connectFailed && link && calc) {
+      connectFailed = false;
+      clearResult();
+    }
   });
   let mode = '';
   const here = presence(file, label, () => paint(), { fetchGame: true });

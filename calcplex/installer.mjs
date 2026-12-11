@@ -611,12 +611,16 @@ function lostText(err, reason) {
   if (during && transport.poisoned && (reason === 'link_lost' || reason === 'timeout')) return 'The calculator stopped answering. Unplug it and plug it back in.';
   return null;
 }
+// connect again needs the calculator the page read. An OS update forgets it,
+// and those screens' own button connects afresh, so the band has no button.
 function lostBand(lead) {
   const el = $('#cec-error');
   if (!el) return;
-  el.innerHTML = `<p>${esc(lead)} Then <button type="button" class="cec-inline" data-go="reconnect">connect again</button>.</p>`;
+  const again = transport.info ? ' Then <button type="button" class="cec-inline" data-go="reconnect">connect again</button>.' : '';
+  el.innerHTML = `<p>${esc(lead)}${again}</p>`;
   el.hidden = false;
-  el.querySelector('[data-go="reconnect"]').onclick = reconnectClick;
+  const go = el.querySelector('[data-go="reconnect"]');
+  if (go) go.onclick = reconnectClick;
 }
 function reconnectClick() {
   work(async () => {
@@ -2168,7 +2172,7 @@ function appOpen() {
 // counters (reported, answered, keyTries) stay, so nothing counts twice.
 function appFresh() {
   for (const l of [transport.link, playLink]) if (l) l.close().catch(() => {});
-  Object.assign(transport, { link: null, info: null, poisoned: false });
+  Object.assign(transport, { link: null, device: null, info: null, poisoned: false });
   playLink = null;
   handoff.held(false);
   Object.assign(state, {
