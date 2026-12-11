@@ -203,6 +203,9 @@ export const JAILBREAKS = [
 // games start with it. A listing cannot show whether a hook is active, so
 // 'prgm' can still be wrong: a RAM reset removes the hook, and so can an
 // older shell opened after the app. Opening the app again restores it.
+// Also where a tool starts them from prgm: AsmHook2 does that on every
+// route it works on (on v21 too, where it may be there with no A; startRoute
+// then words v21 as v3).
 export const ROUTE_START = { v21: 'A', v3: 'prgm' };
 
 // An app's listed name, without any padding the calculator may add to a
@@ -326,10 +329,21 @@ export function jailbreakState(route, tools) {
   if (route === 'native') return 'none';
   if (route === 'v21' || route === 'v3') {
     const works = j => tools.includes(j.tool) && j.routes.includes(route);
-    if (JAILBREAKS.some(j => works(j) && j.start === ROUTE_START[route])) return 'found';
+    if (JAILBREAKS.some(j => works(j) && (j.start === ROUTE_START[route] || j.start === 'prgm'))) return 'found';
     return JAILBREAKS.some(j => works(j) && j.start === 'shell') ? 'shell' : 'missing';
   }
   return 'blocked';
+}
+
+/**
+ * The route whose way of starting games applies: v21 with a tool that
+ * starts games from prgm (AsmHook2) starts them as v3 does, so its words
+ * (startHint, the "Game didn't start?" choices and answers) are v3's.
+ * Every other calculator keeps its own route.
+ */
+export function startRoute(route, tools = []) {
+  if (route !== 'v21') return route;
+  return JAILBREAKS.some(j => j.start === 'prgm' && j.routes.includes(route) && tools.includes(j.tool)) ? 'v3' : route;
 }
 
 // A variable's cost: its data, its name and the calculator's own header. On

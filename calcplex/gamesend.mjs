@@ -205,9 +205,9 @@ export const JAILBREAKS = [
 // games start with it. A listing cannot show whether a hook is active, so
 // 'prgm' can still be wrong: a RAM reset removes the hook, and so can an
 // older shell opened after the app. Opening the app again restores it.
-// With the installer's popup, also where it starts them from prgm: AsmHook2
-// does that on every route it works on (on v21 too, where the installer's
-// AsmHook2 route leaves AsmHook2 and no A; startRoute then words v21 as v3).
+// Also where a tool starts them from prgm: AsmHook2 does that on every
+// route it works on (on v21 too, where it may be there with no A; startRoute
+// then words v21 as v3).
 export const ROUTE_START = { v21: 'A', v3: 'prgm' };
 
 // The installer's mark that AsmHook2's hook is on: a tiny AppVar it leaves in

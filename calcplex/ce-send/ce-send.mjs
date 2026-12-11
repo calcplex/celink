@@ -40,7 +40,7 @@
 // words painted first here, so nothing pops in when this loads; where
 // this would not mount, <html> is ce-nosend and the panel shows a one-line note.
 import {
-  PROGRAMS, sendGame, collectEntries, checkSpace, planInstall, deleteGame, freeRamAgain, isAssembly, inspect, jailbreakState, shellLabel, listedOnCalculator, planDelete, readyEach, spaceGames,
+  PROGRAMS, sendGame, collectEntries, checkSpace, planInstall, deleteGame, freeRamAgain, isAssembly, inspect, jailbreakState, shellLabel, listedOnCalculator, planDelete, readyEach, spaceGames, startRoute,
   unpackZip, pickCalculator, keepOwned, ownedAfterFailedSend, ownedAfterDelete, CLEAN_RAM, ARCHIVE_RUN_OS, osFloor, osFloorText,
 } from './gamesend.mjs';
 import {
@@ -606,7 +606,7 @@ function verdict(c, where, floor = false) {
   switch (jailbreakState(c.route, c.tools)) {
     // No jailbreak on 5.4 and earlier, so no A: say how games start there.
     case 'none': return `${connected(os)}. ${where} ${needsAsm(c.os) ? 'No jailbreak needed: games start through Asm( on this version.' : `No jailbreak needed: games start from the ${keyHelpHtml('ce')} menu.`}`;
-    case 'found': return `${connected(`${os}, jailbroken`)}. ${where} ${c.route === 'v21' ? `Games start from ${keyHelpHtml('ce')}, then A.` : `Games start from the ${keyHelpHtml('ce')} menu.`}`;
+    case 'found': return `${connected(`${os}, jailbroken`)}. ${where} ${startRoute(c.route, c.tools) === 'v21' ? `Games start from ${keyHelpHtml('ce')}, then A.` : `Games start from the ${keyHelpHtml('ce')} menu.`}`;
     case 'shell': return `${connected(`${os}, jailbroken`)}. ${where} Games start from ${esc(shellLabel(c.route, c.tools))}.`;
     case 'missing': return `${connected(os)}. It needs a jailbreak before games will run: ${jailbreakLink('jailbreak it first')}, then come back and send games.`;
     default: return `${connected(os)}. There's no jailbreak for this version yet, so these games won't run on it.`;
@@ -834,7 +834,7 @@ let helpPanels = 0;
 function programVerdict(c, where, connected, os) {
   switch (jailbreakState(c.route, c.tools)) {
     case 'none': return `${connected(os)}. ${where} No jailbreak needed: ${needsAsm(c.os) ? 'it starts through Asm( on this version.' : `it starts from the ${keyHelpHtml('ce')} menu.`}`;
-    case 'found': return `${connected(`${os}, jailbroken`)}. ${where} ${c.route === 'v21' ? `It starts from ${keyHelpHtml('ce')}, then A.` : `It starts from the ${keyHelpHtml('ce')} menu.`}`;
+    case 'found': return `${connected(`${os}, jailbroken`)}. ${where} ${startRoute(c.route, c.tools) === 'v21' ? `It starts from ${keyHelpHtml('ce')}, then A.` : `It starts from the ${keyHelpHtml('ce')} menu.`}`;
     case 'shell': return `${connected(`${os}, jailbroken`)}. ${where} Start it from ${esc(shellLabel(c.route, c.tools))}.`;
     case 'missing': return `${connected(os)}. It needs a jailbreak before it will run: ${jailbreakLink('jailbreak it first')}, then come back and send it.`;
     default: return `${connected(os)}. There's no jailbreak for this version yet, so this program won't run on it.`;
@@ -846,7 +846,7 @@ function sentHtml(r, main, asm, c, partial = null) {
   // A shell starts games from inside itself, so its sentence names no key.
   const how = !main ? '' : asm && state === 'shell' ? `Start ${main.name} from ${shellLabel(r.route, c.tools)}.`
     // A TI-Basic program: the first enter pastes prgmNAME on the home screen, the second runs it.
-    : asm ? startHint(r.os, main.name) : `Press prgm, pick ${main.name}, and press enter twice.`;
+    : asm ? startHint(r.os, main.name, startRoute(r.route, c.tools)) : `Press prgm, pick ${main.name}, and press enter twice.`;
   const lower = withKeyHelp(how.charAt(0).toLowerCase() + how.slice(1), 'ce');
   // A send that left parts out says so first, and its own first words replace "Sent!".
   const html = partial ? [`<p>${partial}</p>`] : [];
@@ -861,7 +861,7 @@ function sentHtml(r, main, asm, c, partial = null) {
   } else if (main && page !== 'program' && startHelpShown(page, asm, state)) {
     const id = `ce-help-${++helpPanels}`;
     html.push(`<p>${sent}To play it, ${lower} <button type="button" class="ce-help-open" aria-expanded="false" aria-controls="${id}">Game didn't start?</button></p>`,
-      helpPanel(id, { route: r.route, jb: state, game: main.name, os: r.os, shell: shellLabel(r.route, c.tools) }));
+      helpPanel(id, { route: r.route, start: startRoute(r.route, c.tools), jb: state, game: main.name, os: r.os, shell: shellLabel(r.route, c.tools) }));
   } else if (main && findHelpShown(basic() ? 'math' : page, r.os)) {
     const id = `ce-help-${++helpPanels}`;
     html.push(`<p>${sent}To run it, ${lower} <button type="button" class="ce-help-open" aria-expanded="false" aria-controls="${id}">Can't find it?</button></p>`,
@@ -883,9 +883,11 @@ function sentHtml(r, main, asm, c, partial = null) {
 // The help link's choices, hidden until the link opens them. The
 // data attributes carry what the answer and the report need, so the panel
 // keeps working after the cable is gone.
-function helpPanel(id, { route, jb, game, os, shell }) {
-  const choices = startHelpChoices(route, os, jb).map(([choice, label]) => `<button type="button" data-help="${esc(choice)}" aria-pressed="false">${esc(label)}</button>`);
-  return `<div class="ce-help" id="${id}" hidden data-route="${esc(route)}" data-jb="${esc(jb)}" data-game="${esc(game)}" data-os="${esc(os)}" data-shell="${esc(shell)}">`
+// `route` is the calculator's (what the report counts), `start` the route
+// whose start words apply (gamesend's startRoute: v21 with AsmHook2 is v3's).
+function helpPanel(id, { route, start = route, jb, game, os, shell }) {
+  const choices = startHelpChoices(start, os, jb).map(([choice, label]) => `<button type="button" data-help="${esc(choice)}" aria-pressed="false">${esc(label)}</button>`);
+  return `<div class="ce-help" id="${id}" hidden data-route="${esc(route)}" data-start="${esc(start)}" data-jb="${esc(jb)}" data-game="${esc(game)}" data-os="${esc(os)}" data-shell="${esc(shell)}">`
     + `<p class="ce-help-q">What happened?</p><div class="ce-help-choices">${choices.join('')}</div><div class="ce-help-fix"></div></div>`;
 }
 
@@ -927,7 +929,7 @@ function watchHelp(root) {
       b.setAttribute('aria-pressed', String(b === pick));
     }
     const d = panel.dataset;
-    panel.querySelector('.ce-help-fix').innerHTML = `<p>${ownKeys(answerHtml(startHelpAnswer(d.route, pick.dataset.help, { os: d.os, name: d.game, jb: d.jb, shell: d.shell })))}</p>`;
+    panel.querySelector('.ce-help-fix').innerHTML = `<p>${ownKeys(answerHtml(startHelpAnswer(d.start || d.route, pick.dataset.help, { os: d.os, name: d.game, jb: d.jb, shell: d.shell })))}</p>`;
     reportFrom(panel, pick.dataset.help);
   });
 }

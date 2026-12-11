@@ -95,9 +95,13 @@ export function launchesArchived(version) {
   return major === 5 && minor >= 3;
 }
 
-/** How to start the assembly program `name`, as one sentence. */
-export function startHint(version, name) {
-  if (compatibility(version) === 'v21') return `Press prgm, run A, and pick ${name}.`;
+/**
+ * How to start the assembly program `name`, as one sentence. `route` is the
+ * calculator's start route when the page knows its tools (gamesend's
+ * startRoute: v21 with AsmHook2 starts from prgm, as v3).
+ */
+export function startHint(version, name, route = compatibility(version)) {
+  if (route === 'v21') return `Press prgm, run A, and pick ${name}.`;
   // The home screen line is Asm(prgmNAME, with no closing parenthesis.
   if (needsAsm(version)) return `Start it with Asm(: press 2nd, then 0 to open the catalog, scroll down to Asm( and press enter, then press prgm, pick ${name}, and press enter.`;
   return `Press prgm, pick ${name}, and press enter twice.`;
