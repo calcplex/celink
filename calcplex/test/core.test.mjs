@@ -405,7 +405,7 @@ test('a running program keeps its analytics: reason calc_error_54, not calc_busy
 test('the running-program words: plain, the same on every route, the shell key only on the installer', () => {
   assert.match(refusalText({ code: 'CALC_ERROR', calcError: 0x0036, op: 'send' }), /a program is running on the calculator/);
   assert.match(refusalText({ code: 'CALC_ERROR', calcError: 0x0036, op: 'sendApp' }), /^The calculator refused the app .*a program is running/);
-  assert.equal(RUNNING_TEXT, "Your calculator is running a program, so it can't take files. Quit the program and go back to the home screen, then try again.");
+  assert.equal(RUNNING_TEXT, "Your calculator is running a program. Quit the program and go back to the home screen, then try again.");
   assert.equal(LEAVE_SHELL_KEY, 'mode');
 });
 

@@ -1338,7 +1338,7 @@ export function programRunning(err) {
 }
 // The key that leaves the arTIfiCE shell.
 export const LEAVE_SHELL_KEY = 'mode'; // observed on hardware: clear does nothing in the arTIfiCE v2.1 shell, mode returns to the home screen
-export const RUNNING_TEXT = "Your calculator is running a program, so it can't take files. Quit the program and go back to the home screen, then try again.";
+export const RUNNING_TEXT = "Your calculator is running a program. Quit the program and go back to the home screen, then try again.";
 
 // Plain words for the calculator's refusals. celink's own messages keep
 // libticalcs' technical wording.
