@@ -36,6 +36,7 @@ const WORDS = {
       ],
       pick: 'In the list, click your calculator, then Connect.',
       cable: 'Still not in the list? Try another USB cable. Some cables only charge.',
+      noInstall: "Can't install it? Connect from a Mac or Chromebook.",
     },
     noDevice: {
       lead: 'No calculator was picked.',
@@ -78,6 +79,7 @@ const WORDS = {
       ],
       pick: 'Then click your calc in the list and hit Connect.',
       cable: 'Still not there? Try another cable. Some only charge.',
+      noInstall: "Can't install it? Try a Mac or Chromebook.",
     },
     noDevice: {
       lead: 'No calc picked.',
@@ -225,7 +227,7 @@ export function failPanel(err, ctx = {}) {
   switch (kind) {
     case 'win_nodevice': {
       const t = w.winNoDevice;
-      return box(`<p><strong>${esc(t.lead)}</strong> ${esc(t.why)}</p>${steps(t.steps)}<p><strong>${esc(t.pick)}</strong></p><p>${esc(t.cable)}</p>`) + dl;
+      return box(`<p><strong>${esc(t.lead)}</strong> ${esc(t.why)}</p>${steps(t.steps)}<p><strong>${esc(t.pick)}</strong></p><p>${esc(t.cable)}</p><p>${esc(t.noInstall)}</p>`) + dl;
     }
     case 'nodevice': {
       const t = w.noDevice;
