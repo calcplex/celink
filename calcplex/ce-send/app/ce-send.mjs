@@ -1332,10 +1332,15 @@ function mountGame() {
     result.hidden = true;
     result.innerHTML = '';
   };
+  // A Send clicked before a DOWNLOAD_FIRST game's download, which run() holds
+  // back: the card then shows the Download step even with the game on the
+  // calculator, and Send after it. Kept in memory, so a reload shows Delete.
+  let earlySend = false;
   const send = () => {
     closeMenus();
     if (busy) return;
     clearResult();
+    earlySend = !wasDownloaded(file);
     run({ file, label, say, show });
   };
   const go = async () => {
@@ -1393,15 +1398,17 @@ function mountGame() {
     const refused = !onCalc && under;
     // No stars for a game the card says can never start here.
     rate(onCalc && !stuck);
-    // Send first, a DOWNLOAD_FIRST game: its download is step one, in Connect's place.
+    // Send first, a DOWNLOAD_FIRST game: its download is step one, in Connect's
+    // place; with the game on the calculator, once a Send asks for it (earlySend).
     const gateGame = FIRST && !!DOWNLOAD_FIRST[file];
-    const gated = gateGame && !onCalc && !wasDownloaded(file);
+    const shownOn = onCalc && !(gateGame && earlySend);
+    const gated = gateGame && !shownOn && !wasDownloaded(file);
     msg.innerHTML = gated ? GATE_TEXT(label) : connected || connecting
-      ? ownKeys(statusHtml(onCalc ? `${esc(label)} is already on your calculator.` : refused ? '' : 'Click Send to calculator to install it.', (stuck || refused) && (floorText || true)))
+      ? ownKeys(statusHtml(shownOn ? `${esc(label)} is already on your calculator.` : refused ? '' : 'Click Send to calculator to install it.', (stuck || refused) && (floorText || true)))
       : parked && parkedFor === 'page' ? IN_OTHER_TAB : gateGame ? GATE_DONE : 'Plug in your TI-84 Plus CE, turn it on, and click Connect to send this game.';
     const kind = statusKind();
     card.className = 'ce-conn is-leaf' + (kind ? ' ' + kind : outcome === 'bad' ? ' bad' : '');
-    const want = gated ? 'gate' : !connected ? 'connect' : onCalc ? 'delete' : 'send';
+    const want = gated ? 'gate' : !connected ? 'connect' : shownOn ? 'delete' : 'send';
     old.style.display = under ? 'none' : '';
     if (want !== mode || under !== withheld) {
       mode = want;
