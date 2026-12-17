@@ -38,7 +38,7 @@ test('a drop after the last contents packet resolves rebooted, and closes the li
   }
 });
 
-test('observed on hardware: a rejected write of the last contents packet is the landing', async () => {
+test('a rejected write of the last contents packet is the landing', async () => {
   const oneWrite = makeEntry({ name: 'REBOOT', type: TYPE.APPVAR, body: patterned(285) });
   for (const e of [oneWrite, rebooter(), rebooterOnBoundary()]) {
     const { sim, link } = await landing('reject-write');

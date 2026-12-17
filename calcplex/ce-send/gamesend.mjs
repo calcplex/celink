@@ -102,12 +102,9 @@ export async function pickCalculator({ usb = globalThis.navigator?.usb } = {}) {
 }
 
 /**
- * `link` with ready() run before each exchange, as it was on every hardware
- * run. Readying once held through an uninterrupted pass on three CEs, but
- * these pages keep the link open across clicks, and idle time, a defragment
- * wait or a refusal part way through a job are untested; libticalcs' group
- * receive (backup.cc) readies before each variable too. A refusal from
- * ready() names the exchange it was readying in `readying`, so an app send's
+ * `link` with ready() run before each exchange, as libticalcs' group receive
+ * (backup.cc) does: these pages keep the link open across clicks. A refusal
+ * from ready() names the exchange it was readying in `readying`, so an app send's
  * refusal reads in the app's terms. A listing that times out after ready()
  * answered carries `listing: true`: a calculator that goes silent part way
  * through its own listing (core's stalledListing).
@@ -157,10 +154,10 @@ export async function identify(link, { family = false } = {}) {
 }
 
 /**
- * Free RAM (parameter 0x000E) has read 0 on calculators with plenty
- * (observed on hardware, often the first read after a CE was plugged in or
- * turned on), where a later read had the real figure. So a 0 is read once more, after a listing (the
- * re-read that has come back right); a second 0 leaves ramFree out, as a
+ * Free RAM (parameter 0x000E) can read 0 on a calculator with plenty, often
+ * the first read after a CE is plugged in or turned on, where a later read
+ * has the real figure. So a 0 is read once more, after a listing (the
+ * re-read that comes back right); a second 0 leaves ramFree out, as a
  * refused read does: unknown, never 0. A calculator that really is full
  * still refuses a send itself (out of memory, 0x000C). `info` is info()'s or
  * identify()'s answer; anything else is a reading that is not 0, returned as
@@ -208,8 +205,8 @@ export const JAILBREAKS = [
 // then words v21 as v3).
 export const ROUTE_START = { v21: 'A', v3: 'prgm' };
 
-// An app's listed name, without any padding the calculator may add to a
-// name shorter than 8 characters (not seen, but it would hide the app).
+// An app's listed name with any padding after it removed: a name shorter
+// than 8 characters, padded, would otherwise hide the app.
 const listedName = (j, r) => (j.types.includes(TYPE.FLASH_APP) ? String(r.name).replace(/[\s\0]+$/, '') : r.name);
 const matches = (j, r) => listedName(j, r) === j.name && j.types.includes(r.type) && (j.size == null || r.size === j.size);
 // TI's Python app, by name and type only: its size changes with its version.
@@ -225,9 +222,9 @@ export function jailbreakTools(rows) {
   return JAILBREAKS.filter(j => rows.some(r => matches(j, r))).map(j => j.tool);
 }
 
-// The calculator's answer to a read while a program runs: 0x0006 was seen
-// on hardware for a name that was not there, and 0x0036 is its answer to a
-// send or delete in the same state, so either may come for a name that is.
+// The calculator's answer to a read while a program runs: 0x0006 for a name
+// that is not there, and 0x0036 is its answer to a send or delete in the
+// same state, so either counts as a running program for a name that is.
 const READ_REFUSED_WHILE_RUNNING = 0x0006;
 const refusedWhileRunning = err =>
   programRunning(err) || (err?.code === 'CALC_ERROR' && err.calcError === READ_REFUSED_WHILE_RUNNING);
@@ -375,9 +372,8 @@ export function ramToStart(entries, launchRam = null) {
   return best;
 }
 
-// RAM free on a calculator with nothing else in RAM, on OS 5.2 and earlier,
-// where a program runs only from RAM: about 152.6 KB to 152.8 KB, observed in
-// an emulator on OS 5.0.1, 5.1.5 and 5.2.2 with one game's program in RAM.
+// The RAM free planInstall counts on for a calculator on OS 5.2 or earlier,
+// where a program runs only from RAM, with nothing else in RAM.
 export const CLEAN_RAM = 152800;
 
 /**
@@ -450,7 +446,7 @@ export const ARCHIVE_RUN_OS = '5.3';
  * The lowest OS a game (`entries`) can start on, '' for none: '5.3' when an
  * empty calculator on OS 5.2 or earlier leaves too little RAM beside it
  * (planInstall's NEEDS_NEWER_OS), else the `os` its RAM list row names (the
- * lowest version it was seen to run on). Send refuses below it, and the
+ * lowest version it is known to run on). Send refuses below it, and the
  * game's card and page say so (osFloorText), from this one function.
  */
 export function osFloor(entries, launchRam = null) {
@@ -483,12 +479,11 @@ export function checkSpace({ space }, { what = 'this game', least = null } = {})
   }
 }
 
-// A single read of the free-memory parameters has come back wrong (0 bytes
-// free on a calculator with plenty, observed on hardware), so free RAM read
-// as 0 is read again after the listing before any planning (freeRamAgain:
-// a second 0 is unknown, so no RAM refusal and no LOW_RAM_TO_RUN from it),
-// and a refusal from a first read asks the calculator once more, a 0 then
-// also unknown. Returns the plan and whether it took a second read.
+// A single read of the free-memory parameters can come back wrong (0 bytes
+// free on a calculator with plenty), so free RAM read as 0 is read again
+// after the listing before any planning (freeRamAgain: a second 0 is
+// unknown, so no RAM refusal and no LOW_RAM_TO_RUN from it), and a refusal
+// from a first read asks the calculator once more, a 0 then also unknown. Returns the plan and whether it took a second read.
 //
 // `parts` are optional parts in sending order, [{ label, names }]: when the
 // whole send is refused for archive, parts are left out from the end until
@@ -790,10 +785,8 @@ export function spaceGames({ games, rows, memory, sending }) {
   return gamesOnCalculator(games ?? [], rows, { memory }).filter(g => g.file !== sending);
 }
 
-// A send the calculator refused for space can leave an empty variable under
-// the name it was sending (seen for a program sent to archive: an empty
-// program in RAM, which runs and does nothing). After a refusal, a listed
-// variable of that name and type holding no more than its size word is
+// After a send the calculator refused for space, a listed variable of the
+// name and type it was sending, holding no more than its size word, is
 // deleted, but only one this send made: absent from the listing taken before
 // the send, or listed then and deleted by this send. Resolves the name
 // deleted, or null. Never throws: the refusal is what the page reports.

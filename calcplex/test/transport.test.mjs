@@ -201,7 +201,7 @@ test('the v2.1 launcher lands and reads back byte for byte', async () => {
   noViolations(sim);
 });
 
-test('the sequence that ran on hardware: every exchange runs after its own ready()', async () => {
+test('every exchange runs after its own ready()', async () => {
   const { sim, t } = await connected({ vars: [small('A', TYPE.APPVAR)] });
   const exchanges = () => [VPKT.DIR_REQ, VPKT.RTS, VPKT.VAR_REQ, VPKT.MODIF_VAR].reduce((n, type) => n + received(sim, type), 0);
   const pings = () => received(sim, VPKT.PING);
@@ -297,7 +297,7 @@ test('a trigger that restarts the calculator as it lands is reported as the rebo
   }
 });
 
-test('observed on hardware on 5.8.5: a trigger acknowledged and then restarted is the reboot too', async () => {
+test('a trigger acknowledged and then restarted is the reboot too', async () => {
   const { sim, t } = await connected({ route: 'v3' });
   restartAfterAck(sim, t);
   const r = await t.sendVerified(v3trigger, { official: TRIGGER, skipDirectory: true });

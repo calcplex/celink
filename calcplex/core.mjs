@@ -1391,7 +1391,7 @@ export function programRunning(err) {
   return err?.code === 'CALC_ERROR' && err.calcError === PROGRAM_RUNNING;
 }
 // The key that leaves the arTIfiCE shell.
-export const LEAVE_SHELL_KEY = 'mode'; // observed on hardware: clear does nothing in the arTIfiCE v2.1 shell, mode returns to the home screen
+export const LEAVE_SHELL_KEY = 'mode'; // clear does nothing in the arTIfiCE v2.1 shell; mode returns to the home screen
 export const RUNNING_TEXT = "Your calculator is running a program. Quit the program and go back to the home screen, then try again.";
 
 // Plain words for the calculator's refusals. celink's own messages keep
@@ -1621,12 +1621,12 @@ export function openDetail(err) {
 /**
  * A listing the calculator stopped answering part way through, with no
  * defragment before it (readyEach marks a listing's timeout `listing`).
- * Observed on hardware (OS 5.8.5): a damaged variable entry in RAM made every
- * listing go silent after the RAM variables, and the calculator's USB then
- * stayed silent until it was turned off and on. Its own Mem Management
- * stopped with ERROR: MEMORY near the entry, and only a RAM reset (All RAM)
- * cured it. One timeout is more often a cable or a calculator gone to sleep,
- * so a reset is only asked for the second time (stallText).
+ * A damaged variable entry in RAM makes every listing go silent after the
+ * RAM variables, and the calculator's USB then stays silent until it is
+ * turned off and on. Its own Mem Management stops with ERROR: MEMORY near
+ * the entry, and only a RAM reset (All RAM) cures it. One timeout is more
+ * often a cable or a calculator gone to sleep, so a reset is only asked for
+ * the second time (stallText).
  */
 export function stalledListing(err) {
   return err?.code === 'TIMEOUT' && !!err.listing && !err.defrag;

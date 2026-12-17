@@ -220,9 +220,8 @@ const LINK_DROPS = ['TIMEOUT', 'USB_ERROR', 'DISCONNECTED'];
 /** The calculator's answer to the normal-mode ping while it waits for an OS (libticalcs: "using basic mode while being in boot mode"). */
 export const BOOT_MODE_REFUSAL = 0x0009;
 /**
- * The calculator's answer to an OS header it will not install, observed with
- * TI's boot code 5.1.5 in an emulator for an OS older than the calculator
- * allows. It keeps its OS. libticalcs has no description for it.
+ * TI's boot code 5.1.5's answer to an OS header it will not install, for an
+ * OS older than the calculator allows. It keeps its OS. libticalcs has no description for it.
  */
 export const OS_REFUSED = 0x0019;
 

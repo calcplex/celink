@@ -10,21 +10,21 @@ applications. `celink-os.mjs` sends TI's operating system.
 Plain ES modules with no dependencies and no build step. It runs in Chrome and
 Edge, and in Node 20+ against any object shaped like a `USBDevice` (the tests
 use a simulated calculator). Where celink departs from tilibs, the code says
-why in one line; many departures are behaviour a real calculator showed.
+why in one line.
 
 Most of this code was written with AI.
 
 ## Calculators
 
-The TI-84 Plus CE: USB vendor 0x0451, product 0xE008, an id it shares with
-the TI-84 Plus SE, C SE and T and the TI-83 Premium CE. So celink lists every
-TI device, and a caller tells the model from `info()` (`productName` and
-`productNumber`) before it writes anything.
+The TI-84 Plus CE on OS 5.3.0, 5.8.4 and 5.8.5. Its USB id, vendor 0x0451
+and product 0xE008, is shared with the TI-84 Plus SE, C SE and T and the
+TI-83 Premium CE, so celink lists every TI device, and a caller tells the
+model from `info()` (`productName` and `productNumber`) before it writes
+anything.
 
 Windows needs the driver that TI Connect CE installs; until then the browser's
-device picker lists nothing. On Linux the user needs access to the device node,
-usually through a udev rule for vendor 0x0451. Only one program can hold the
-calculator at a time, so close TI Connect CE first.
+device picker lists nothing. Only one program can hold the calculator at a
+time, so close TI Connect CE first.
 
 ## Quickstart
 
@@ -59,7 +59,7 @@ one at a time, in order.
 |---|---|
 | `CELink.request(options)` | Shows the browser's picker for TI devices and wraps the one chosen, with `fromDevice`'s options. Call it from a click, once per click |
 | `CELink.granted()` | The TI devices the page may already use |
-| `CELink.fromDevice(device, { timeout, streamTimeout, appTimeout, busyTimeout })` | Wraps a `USBDevice`. Timeouts are per transfer: 3 s, 15 s for variable contents, 30 s for a Flash application. `busyTimeout` (180 s) replaces them for a reply the calculator delayed first: a CE that must defragment its archive sends a delay, then nothing until it is done (26 s observed on hardware) |
+| `CELink.fromDevice(device, { timeout, streamTimeout, appTimeout, busyTimeout })` | Wraps a `USBDevice`. Timeouts are per transfer: 3 s, 15 s for variable contents, 30 s for a Flash application. `busyTimeout` (180 s) replaces them for a reply the calculator delayed first: a CE that must defragment its archive sends a delay, then nothing until it is done |
 | `open()`, `close()` | Claim and release interface 0. Nothing goes over the cable until `ready()` |
 | `ready()` | libticalcs' `is_ready`: negotiate the packet size and set the normal mode. Required before the first operation; a caller may ready before every exchange, as the CalcPlex pages do |
 | `info()` | Product name and number, OS and boot versions, hardware version, free RAM and archive, screen size, battery, home screen; `params` holds every raw value |
@@ -109,12 +109,8 @@ libticonv's tokens and character set; statistics and window variable names
 
 | Behaviour | What it means for a host |
 |---|---|
-| The CE allocates 1023 bytes and takes at most 1018 data bytes a raw packet: the 5-byte header counts (libticalcs clamps to 1018 too) | A packet of 1023 data bytes wedged the calculator's USB until it was unplugged; no reset from the host recovered it |
-| A final raw packet that fills whole 64-byte USB packets is followed by a zero-length write, as libticalcs' workaround_send does | A CE took such packets with it (observed on hardware) |
-| Contents that exactly fill several raw packets end on the full last packet (2030 bytes ran this way) | libticalcs adds an empty type 4 after it, which we have not tried on a CE; celink does not |
-| A single full type 3 followed by an empty type 4 hung the calculator until it was replugged | A virtual packet that fits one raw packet goes as a single type 4, as libticalcs sends it |
 | A variable that restarts the calculator as it lands can fail the last write although it arrived, or be acknowledged first | Use `rebootOnLanding`, and treat the link as gone after it either way |
-| The calculator believes a variable's size word over the bytes sent | Build variables with `makeEntry({ body })`; a size word larger than the data has caused ERR:MEMORY |
+| The calculator believes a variable's size word over the bytes sent | Build variables with `makeEntry({ body })`; a size word larger than the data can end in ERR:MEMORY |
 | Free RAM (parameter 0x000E) can read 0 on a calculator with plenty | Read it again before refusing a send for space |
 | The CE has no USB serial number | After a restart the browser cannot tell it is the same device |
 | A click's user activation is spent on the first device picker | A second `requestDevice` in the same click fails like a cancel |
@@ -133,16 +129,11 @@ It is served together with the library, so its source is here too. See
 npm test
 ```
 
-The tests run against `sim/calculator.mjs`, a simulated CE behind a
-`USBDevice`-shaped interface. It refuses what a real CE refuses. Anything a CE
-was not seen to accept and libticalcs does not send is recorded as a
-violation (`sim.violations`), and so is libticalcs framing that we have not
-tried on a CE. Tests whose title starts "observed on hardware" name behaviour
-first seen on a real CE and pin it against the simulator; only the Parameter
-Data test replays bytes a calculator sent. "taken by a CE" marks a request
-layout, libticalcs', that a CE accepted. `fixtures/` holds `probe.8xp`
-(LINKTEST, `Disp "LINK OK"`) and `SnakeCE.8xg`, one program: `bin/SNAKE.8xp`
-as `build.py` in [Snake](https://github.com/calcplex/snake) builds it (0BSD).
+The tests run against `sim/calculator.mjs`, a strict simulated CE that
+records any packet celink should not send in `sim.violations`. `fixtures/`
+holds `probe.8xp` (LINKTEST, `Disp "LINK OK"`) and `SnakeCE.8xg`, one program:
+`bin/SNAKE.8xp` as `build.py` in [Snake](https://github.com/calcplex/snake)
+builds it (0BSD).
 
 ## Credits
 

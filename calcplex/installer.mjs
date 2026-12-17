@@ -98,8 +98,8 @@ const WALKS = {
     done: 'It reports Installation successful. Press <kbd>clear</kbd> until the home screen shows, or the calculator won\'t take the game.',
   },
   // Turning the jailbreak back on after a RAM reset (the popup's found-but-off
-  // screen): opening AsmHook2 again sets its hook (CEmu 5.8.5: Installation
-  // successful!, games start from prgm). The same three screens as above.
+  // screen): opening AsmHook2 again sets its hook: it says Installation
+  // successful, and games start from prgm. The same three screens as above.
   'ce-jb-v3-turnon': {
     frames: 'ce-jb-v3-asmhook',
     alt: 'Opening AsmHook2 on a calculator: the APPS list, AsmHook2 picked, then Installation successful',
@@ -111,9 +111,8 @@ const WALKS = {
   },
   'ce-jb-v3-game': GAME_WALK,
   'ce-jb-native-game': GAME_WALK,
-  // OS 5.2 and earlier. Shot on 5.3, which still has Asm(; the keystrokes
-  // were checked on hardware on 5.0. The home screen line has no closing
-  // parenthesis.
+  // OS 5.2 and earlier. Shot on 5.3, which still has Asm(. The home screen
+  // line has no closing parenthesis.
   'ce-jb-native-asm': {
     alt: 'Starting Snake through Asm( on a calculator: the catalog, Asm( selected, the prgm menu, Asm(prgmSNAKE on the home screen, then the game running',
     steps: [
@@ -674,12 +673,10 @@ function factsBlock({ reason = true } = {}) {
 }
 
 // Windows reaches a CE only through the driver TI Connect CE 6.1+ installs;
-// without it Chrome's picker is empty (observed on Windows). Every computer
-// starts on Connect; on Windows an empty or cancelled list moves to the screen
+// without it Chrome's picker is empty. Every computer starts on Connect; on Windows an empty or cancelled list moves to the screen
 // that installs or updates TI Connect CE (connectFailScreen), and an open
 // refused for security to the one that updates it. Both carry their own
-// Connect button. The installer does not open TI Connect CE when it finishes
-// (observed on Windows), so those screens only warn against opening it.
+// Connect button. Those screens only warn against opening TI Connect CE.
 // The localhost preview can force either platform.
 let forceWindows = false, forceChromeOS = false;
 const onWindows = () => forceWindows || isWindows(navigator);
@@ -1349,8 +1346,7 @@ function wireSends() {
 // The v3 route's last screen (v2.1 sends Snake with arTIfiCE). The button
 // comes first, how to start a game under it.
 // A CE has no USB serial number, so after the v3 restart the browser no
-// longer knows it (observed on hardware on 5.8.5): with no live link, Send
-// Snake opens the device list again, and the Play screen says so before it.
+// longer knows it: with no live link, Send Snake opens the device list again, and the Play screen says so before it.
 // The line goes once Send Snake has the calculator (a second send will not
 // open the list) and comes back if that link dies.
 const playPicks = () => !(transport.link && !transport.poisoned) && !playLink;

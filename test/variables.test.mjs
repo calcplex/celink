@@ -10,7 +10,7 @@ import { connect, noViolations, patterned, hex, fromHex, lastCommand, utf8 } fro
 const hello = () => makeEntry({ name: 'HELLO', type: TYPE.PROGRAM, body: Uint8Array.of(0xDE, 0x2A, 0x48, 0x49, 0x2A) });
 
 
-test('info() asks for the parameters OS 5.3 and 5.8 were observed answering, and decodes them', async () => {
+test('info() asks for the parameters OS 5.3 and 5.8 answer, and decodes them', async () => {
   const { sim, link } = await connect();
   const info = await link.info();
   assert.equal(hex(lastCommand(sim, VPKT.PARAM_REQ)),
@@ -29,7 +29,7 @@ test('info(): a parameter the calculator refuses is absent', async () => {
   assert.equal(info.params.has(0x0037), false);
 });
 
-test('observed on hardware: the Parameter Data a 5.3 CE sent decodes', () => {
+test('the Parameter Data a 5.3 CE sent decodes', () => {
   // As a TI-84 Plus CE on OS 5.3.0.0037 answered libticalcs' own 26 parameters,
   // the 5-byte calculator id (0x0003) replaced by zeros; 0x005D and 0x0023 invalid.
   const observed = fromHex(`
@@ -99,7 +99,7 @@ test('a parameter is used only at the size libticalcs expects', () => {
 });
 
 
-test('taken by a CE: list() requests size, type and archived', async () => {
+test('list() requests size, type and archived', async () => {
   const { sim, link } = await connect();
   await link.list();
   assert.equal(hex(lastCommand(sim, VPKT.DIR_REQ)), '00 00 00 03 00 01 00 02 00 03 00 01 00 01 00 01 01');
@@ -134,7 +134,7 @@ test('list() skips a data acknowledgement among the Variable Headers, where libt
 });
 
 
-test('taken by a CE: send() writes the Request to Send, the contents, then an empty End of Transmission', async () => {
+test('send() writes the Request to Send, the contents, then an empty End of Transmission', async () => {
   const { sim, link } = await connect();
   const progress = [];
   assert.deepEqual(await link.send(hello(), { onProgress: (sent, total) => progress.push([sent, total]) }), { name: 'HELLO', bytes: 7, rebooted: false });
@@ -148,7 +148,7 @@ test('taken by a CE: send() writes the Request to Send, the contents, then an em
   noViolations(sim);
 });
 
-test('observed on hardware: archive puts a variable in the archive', async () => {
+test('archive puts a variable in the archive', async () => {
   const { sim, link } = await connect();
   await link.send(makeEntry({ name: 'ARCH', type: TYPE.APPVAR, body: patterned(8) }), { archive: true });
   assert.equal(sim.get('ARCH', TYPE.APPVAR).archived, true);
@@ -156,7 +156,7 @@ test('observed on hardware: archive puts a variable in the archive', async () =>
   noViolations(sim);
 });
 
-test('observed on hardware: a big variable streams in full packets, with progress for each', async () => {
+test('a big variable streams in full packets, with progress for each', async () => {
   const { sim, link } = await connect();
   const e = makeEntry({ name: 'BIGDATA', type: TYPE.APPVAR, body: patterned(60000, 7) });
   const progress = [];
@@ -177,7 +177,7 @@ test('send() puts a variable where its entry says unless told otherwise', async 
   noViolations(sim);
 });
 
-test('observed on hardware: the version goes in the Request to Send and comes back from receive()', async () => {
+test('the version goes in the Request to Send and comes back from receive()', async () => {
   const { sim, link } = await connect({ vars: [{ name: 'Pic2', type: TYPE.PICTURE, data: patterned(30), version: 12 }] });
   await link.send(makeEntry({ name: 'Pic1', type: TYPE.PICTURE, data: patterned(40), version: 10 }));
   assert.match(hex(lastCommand(sim, VPKT.RTS)), /00 08 00 04 00 00 00 0A$/);
@@ -188,7 +188,7 @@ test('observed on hardware: the version goes in the Request to Send and comes ba
   noViolations(sim);
 });
 
-test('observed on hardware: a send replaces a variable of the same name without asking', async () => {
+test('a send replaces a variable of the same name without asking', async () => {
   const { sim, link } = await connect();
   await link.send(makeEntry({ name: 'OVER', type: TYPE.PROGRAM, body: patterned(50, 1) }));
   const second = makeEntry({ name: 'OVER', type: TYPE.PROGRAM, body: patterned(80, 2) });
@@ -237,7 +237,7 @@ test('sendFile() sends a group\'s variables in order and stops at the first refu
 });
 
 
-test('taken by a CE: receive() requests archived, version and size, with the type as 0x0011', async () => {
+test('receive() requests archived, version and size, with the type as 0x0011', async () => {
   const { sim, link } = await connect();
   const e = makeEntry({ name: 'HELLO', type: TYPE.PROGRAM, body: patterned(4000, 9) });
   await link.send(e);
@@ -262,7 +262,7 @@ test('receive() refuses contents shorter than the declared size', async () => {
   await assert.rejects(link.receive('PAD', TYPE.APPVAR), { code: 'PROTOCOL', message: /declared 105 bytes but sent 100/ });
 });
 
-test('taken by a CE: delete() sends Modify Variable with no destination', async () => {
+test('delete() sends Modify Variable with no destination', async () => {
   const { sim, link } = await connect({ vars: [{ name: 'OLD', type: TYPE.PROGRAM, data: Uint8Array.of(0, 0) }] });
   assert.equal(await link.delete('OLD', TYPE.PROGRAM), undefined);
   assert.equal(sim.get('OLD', TYPE.PROGRAM), undefined);
@@ -281,7 +281,7 @@ test('names must be names: an empty one, or a type that is not a number, fails b
 });
 
 
-test('observed on hardware: L1 goes on the wire as L₁, typed either way or from a file', async () => {
+test('L1 goes on the wire as L₁, typed either way or from a file', async () => {
   const list = Uint8Array.of(1, 0, 0, 0x80, 0x10, 0, 0, 0, 0, 0, 0);
   const { sim, link } = await connect({ vars: [{ name: 'L₁', type: TYPE.LIST, data: list }] });
   const got = await link.receive('L1', TYPE.LIST);

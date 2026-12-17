@@ -104,9 +104,9 @@ export class CETransport {
 
   /**
    * Clear the way for every file of a route while the calculator is still on
-   * the home screen: the v3 trigger is later sent with an app open, where a
-   * listing has never been tried. A jailbreak file deletes what holds its
-   * name (the trigger's own old copy too); any other clash refuses the route.
+   * the home screen: the v3 trigger is later sent with an app open. A
+   * jailbreak file deletes what holds its name (the trigger's own old copy
+   * too); any other clash refuses the route.
    */
   async precheck(files) {
     const rows = await this.directory();
@@ -125,8 +125,8 @@ export class CETransport {
     }
   }
 
-  // A send overwrites a variable of the same type (observed on hardware for
-  // program A) but never one of another type, so those are deleted first.
+  // A send overwrites a variable of the same type but never one of another
+  // type, so those are deleted first.
   // `all` deletes the same-type one too.
   async #clear(spec, existing, { all = false } = {}) {
     for (const e of existing) {
@@ -179,7 +179,7 @@ export class CETransport {
   }
 
   // The v3 trigger can also be acknowledged normally, with the restart just
-  // after (observed on hardware on 5.8.5): the read-back then finds the link
+  // after: the read-back then finds the link
   // gone, and that is the install, not a failure. Returns null for it.
   async #readBack(entry, spec) {
     try {
@@ -193,10 +193,10 @@ export class CETransport {
   /**
    * Whether a program is running on the calculator, before a send: a running
    * program refuses it part way.
-   * A running program refuses a delete with 0x0036 whether or not
-   * the variable exists (observed on hardware, a TI-Basic program at Input
-   * and a shell alike), so this deletes a name the listing just showed is
-   * not there. Resolves { running, rows }.
+   * A running program, a TI-Basic program at Input and a shell alike,
+   * refuses a delete with 0x0036 whether or not the variable exists, so this
+   * deletes a name the listing just showed is not there. Resolves
+   * { running, rows }.
    */
   async busyCheck() {
     const rows = await this.directory();

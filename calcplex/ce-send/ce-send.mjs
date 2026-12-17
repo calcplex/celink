@@ -289,7 +289,7 @@ function presence(file, label, repaint, { fetchGame }) {
   });
 }
 
-// A running game stops the calculator answering USB; quitting the game is enough (observed on hardware).
+// A running game stops the calculator answering USB; quitting the game is enough.
 const DEFRAG_TEXT = 'Your calculator is defragmenting its memory to make room. This can take a minute. Keep it plugged in.';
 const LOST_TEXT = 'The calculator stopped responding. If a game is running on it, quit the game and try again. Otherwise, unplug it, plug it back in, and try again.';
 // The math page's things are programs.
@@ -322,8 +322,8 @@ const CHROMEOS_TEXT = {
 
 // This page's sentences by reason, the platform's own first. A function of
 // the page, which mount() sets after this module loads.
-// After a click through to an installer on another site, a refused open is
-// most likely that tab still holding the calculator: name it first.
+// After a click through to an installer on another site, a refused open
+// names that tab first: it may still hold the calculator.
 const INSTALLER_TAB_TEXT = { open_failed: "Couldn't connect. Close the jailbreak tab and anything else using the calculator (like TI Connect CE or another tab), unplug it and plug it back in, then try again." };
 const ownText = err => ({ ...OUTCOME_TEXT, link_lost: lostText(), timeout: stallText(err, { page: basic() ? 'math' : page, route: calc?.route }) ?? lostText(), evo: evoText(wordsPage()), ...(CROS ? CHROMEOS_TEXT : {}), ...(WIN ? WINDOWS_TEXT : {}), ...(wentToInstaller ? INSTALLER_TAB_TEXT : {}), ...(WIN && openDetail(err) === 'open_security' ? { open_failed: WINDOWS_SECURITY_TEXT } : {}) });
 const errorText = err => pageErrorText(err, { page: wordsPage(), own: ownText(err) });
@@ -549,7 +549,7 @@ const NEEDS_OS_TEXT = osFloorText(ARCHIVE_RUN_OS);
 // when the calculator holds the build this site serves (another copy under
 // the name may be smaller); with none, whether the build a Send would send
 // could ever start there. A RAM list that did not come gives no answer.
-// A game whose RAM list row names an `os` (the lowest version it was seen to
+// A game whose RAM list row names an `os` (the lowest version it is known to
 // run on, 5.3 or older) is refused below it the same way, naming that version
 // (gamesend's osFloor; the build writes the same line on its card and page).
 // Returns the line to show, or '' when the game can start here.
@@ -1695,7 +1695,7 @@ async function demoSent(show, label, file) {
 }
 
 function mount() {
-  // A CE on a phone's USB port is untested, so phones keep the downloads only.
+  // Phones get the downloads only.
   // The page's <head> runs this same check first, so the panel's note is
   // up before the first paint; keep the two alike.
   const mobile = navigator.userAgentData ? navigator.userAgentData.mobile : /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);

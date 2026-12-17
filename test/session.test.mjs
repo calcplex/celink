@@ -65,7 +65,7 @@ test('OPEN_FAILED names the WebUSB step that refused and carries its error as th
   assert.deepEqual(openFailure(await refusing('open', 'boom')), { code: 'OPEN_FAILED', step: 'open', cause: undefined }, 'a thrown non-Error');
 });
 
-test('taken by a CE: ready() asks for a 1024-byte buffer and pings the normal mode', async () => {
+test('ready() asks for a 1024-byte buffer and pings the normal mode', async () => {
   const { sim } = await connect();
   assert.deepEqual(bufferRequests(sim).map(hex), ['00 00 00 04 01 00 00 04 00']);
   assert.deepEqual(pings(sim).map(c => hex(c.data)), ['00 03 00 01 00 00 00 00 07 D0']);
@@ -286,7 +286,7 @@ test('silence after the last of several delays ends at the deadline, one timeout
 });
 
 // A CE that must defragment its archive answers an archived Request to Send
-// with a delay, then is silent until it is done (observed on hardware: 26 s).
+// with a delay, then is silent until it is done.
 test('a defragment longer than the timeout is waited out, and onBusy says so once', { timeout: 10000 }, async () => {
   const { sim, link } = await connect({ defragMs: 2600 }, { timeout: 500, busyTimeout: 5000 });
   const e = makeEntry({ name: 'BIGGC', type: TYPE.APPVAR, body: patterned(3000), archived: true });

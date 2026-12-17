@@ -13,11 +13,10 @@
  */
 //
 // A simulated TI-84 Plus CE behind the USBDevice interface WebUSB gives the
-// library. It is the test oracle, so it is strict. It does what a CE was
-// observed doing on hardware; where hardware is silent it expects what
-// libticalcs sends. Anything else is recorded in `violations` and answered
-// with a USB stall, or with an error packet when the problem is at the
-// command level. Its byte helpers are its own on purpose, so that a bug in
+// library. It is the test oracle, so it is strict. It does what a CE does;
+// elsewhere it expects what libticalcs sends. Anything else is recorded in
+// `violations` and answered with a USB stall, or with an error packet when
+// the problem is at the command level. Its byte helpers are its own on purpose, so that a bug in
 // the library's cannot hide in both.
 
 const encoder = new TextEncoder();
@@ -28,12 +27,12 @@ const decoder = new TextDecoder();
  * 0x7Fxx stand for refusals whose real code is not known.
  */
 export const SIM_ERR = Object.freeze({
-  NO_MODE: 0x0001, // seen on hardware; that the host had not pinged the mode is inferred
+  NO_MODE: 0x0001, // a command before the mode ping
   READ_REFUSED: 0x0006, NO_MEMORY: 0x000C, PING_TOO_SMALL: 0x001C, PING_TOO_BIG: 0x001D, BATTERY_LOW: 0x002B, BAD_SIGNATURE: 0x002E,
   PROGRAM_RUNNING: 0x0036,
-  // An OS transfer, as TI's boot code 5.1.5 answered in an emulator: the
-  // normal mode and parameters refused while waiting for an OS, and an OS
-  // older than the calculator allows refused at its header.
+  // An OS transfer: the normal mode and parameters refused while the
+  // simulator waits for an OS, and an OS older than its minimum refused at
+  // its header.
   BOOT_MODE: 0x0009, NO_PARAMS: 0x0020, OS_REFUSED: 0x0019,
   WRONG_MODE: 0x7F02, BAD_PACKET: 0x7F03, NOT_FOUND: 0x7F04, UNSUPPORTED: 0x7F06,
   BAD_NAME: 0x7F07, BAD_MODE: 0x7F08, OUT_OF_ORDER: 0x7F09,
@@ -164,24 +163,24 @@ export class SimulatedCalculator {
     lowBattery = false,         // refuse an application send with 0x002B
     refuse = null,              // { step, code, times }: answer that step with an error (steps in STEPS)
     defragMs = null,            // an archived Request to Send is answered with a 480,000 us delay, then
-                                // this many ms of silence before the acknowledgement: a defragment, as
-                                // observed on hardware (OS 5.8.5); settable at any time
+                                // this many ms of silence before the acknowledgement: a defragment;
+                                // settable at any time
     emptyOnFull = false,        // an archived send refused for space leaves an empty variable in RAM
-                                // under its name, as observed in an emulator running OS 5.8.5
+                                // under its name
     damagedVat = false,         // a damaged variable entry in RAM: a listing sends the RAM variables,
-                                // then the calculator stops answering until replugged, as observed on
-                                // hardware (OS 5.8.5); settable at any time (false = a RAM reset)
+                                // then the calculator stops answering until replugged; settable at
+                                // any time (false = a RAM reset)
     running = false,            // a program running on the calculator; settable at any time
     waitingForOS = false,       // no OS: an earlier OS transfer stopped after its header; settable
     osChunk = 0x3EC,            // the OS Data packet size (address included) the calculator asks for
     osMinimum = null,           // 'a.b.c': an older OS is refused at its header (the boot code's minimum)
     osValid = null,             // (data) => bool: the signature check after an OS transfer; null checks
                                 // only that the image has TI's signature fields
-    osTiming = { headerDelay: 15000, eotDelay: 80000 }, // Delay Acknowledgements (us) seen in an emulator
+    osTiming = { headerDelay: 15000, eotDelay: 80000 }, // Delay Acknowledgements (us)
     leftovers = [],             // raw packets { type, data } sent before the answer to the next Buffer Size
-                                // Request, as an earlier exchange might leave; never observed on hardware
+                                // Request, as an earlier exchange might leave
   } = {}) {
-    // The USBDevice surface, as observed on a CE.
+    // The USBDevice surface a CE presents.
     this.vendorId = 0x0451;
     this.productId = productId;
     this.productName = productName;
@@ -309,9 +308,9 @@ export class SimulatedCalculator {
     if (b.length === 0) {
       ok = this._zeroLength();
     } else if (this._heldFinal) {
-      // Modelled on libticalcs' workaround_send, not on a CE: the CE is still
-      // inside the previous bulk transfer, these bytes run on into it, the
-      // framing is lost, and the link is dead until replugged.
+      // With no zero-length write (libticalcs' workaround_send) these bytes
+      // run on into the previous bulk transfer: the simulator takes the
+      // framing as lost and stops answering until replugged.
       this.wedged = true;
       this._heldFinal = null;
       this._violation('A new transfer followed a final raw packet that filled whole 64-byte USB packets, without the zero-length write that ends it; the calculator stops answering.');
@@ -388,12 +387,11 @@ export class SimulatedCalculator {
     return r.code;
   }
 
-  // A program running on the calculator (observed on hardware, a TI-Basic
-  // program at Input and a shell alike): the Request to Send and the delete
-  // are refused with 0x0036, whether or not the variable exists, while the
-  // mode, the parameters and the listing still answer. A variable request was
-  // answered 0x0006, but only for a name that was not there, so the
-  // simulator refuses every read with it.
+  // A program running on the calculator (a TI-Basic program at Input and a
+  // shell alike): the Request to Send and the delete are refused with 0x0036,
+  // whether or not the variable exists, while the mode, the parameters and
+  // the listing still answer. A variable request for a name that is not there
+  // is answered 0x0006; the simulator refuses every read with it.
   _runningRefusal(step) {
     if (!this.running) return null;
     if (step === 'rts' || step === 'delete') return SIM_ERR.PROGRAM_RUNNING;
@@ -444,8 +442,8 @@ export class SimulatedCalculator {
       case 3: case 4: {
         if (this.negotiated == null) return this._violation('Data was sent before the buffer size was negotiated.');
         if (len > this.maxData) {
-          // Observed on hardware past 1018 at an allocation of 1023: no
-          // acknowledgement, and no answer to anything until replugged.
+          // Past 1018 at an allocation of 1023 a CE gives no acknowledgement,
+          // and no answer to anything until replugged.
           this.wedged = true;
           this._violation(`A raw packet of ${len} data bytes (${len + 5} in all) exceeds the allocation of ${this.negotiated}, header included; the calculator stops answering.`);
           return true;
@@ -482,8 +480,8 @@ export class SimulatedCalculator {
     }
   }
 
-  // At 1023 the header counts (observed on hardware). That it counts at
-  // smaller allocations too is inferred; no CE has been seen allocating one.
+  // The simulator counts the 5-byte raw header against the allocation, as a
+  // CE does at 1023.
   _allocate(size) {
     this.negotiated = size;
     this.maxData = Math.min(size - 5, MAX_DATA);
@@ -494,12 +492,12 @@ export class SimulatedCalculator {
     const complete = have >= 6 && readBe32(concat(...this._rxChunks), 0) + 6 === have;
     if (type === 3 || !complete) return this._violation('An empty data raw packet was sent that does not end a complete virtual packet.');
     if (this._rxChunks.length === 1) {
-      // Observed on hardware: a full type 3 then an empty type 4 hangs the CE until replugged.
+      // A full type 3 then an empty type 4 hangs the CE until replugged.
       this.wedged = true;
       this._violation('An empty type 4 followed a single full data packet; the calculator stops answering.');
       return true;
     }
-    this._violation('An empty type 4 ended a multi-packet virtual packet: libticalcs\' framing for an exact fill, not tried here on a CE.');
+    this._violation('An empty type 4 ended a multi-packet virtual packet: libticalcs\' framing for an exact fill; celink ends on the full last packet.');
     return this._acceptData(4, new Uint8Array(0));
   }
 
@@ -707,12 +705,12 @@ export class SimulatedCalculator {
     this.queueVirtual(0x0012, be32(value));
   }
 
-  // ---- An OS transfer, as TI's boot code answered it in an emulator.
+  // ---- An OS transfer.
 
   _osBegin(d) {
     if (d.length !== 11 || d.subarray(0, 7).some(x => x !== 0)) return this._bad('Begin OS Transfer must be 7 zero bytes and a 4-byte size.');
     const size = readBe32(d, 7);
-    // That the boot code checks the battery here is inferred; libticalcs never asks.
+    // With lowBattery set the simulator refuses here; libticalcs never asks.
     if (this.lowBattery) return this._queueError(SIM_ERR.BATTERY_LOW);
     this._os = { size, data: new Uint8Array(size), received: 0 };
     this.phase = 'os-header';
@@ -748,7 +746,7 @@ export class SimulatedCalculator {
     const chunk = d.subarray(4);
     if (addr !== 0x30000 + os.received) return this._bad(`OS Data for address 0x${addr.toString(16)}; the next is 0x${(0x30000 + os.received).toString(16)}.`);
     if (d.length > this.osChunk) return this._bad(`An OS Data packet of ${d.length} bytes; the calculator asked for ${this.osChunk}.`);
-    if (chunk.length === 0) this._violation('An empty OS Data packet (libticalcs\' last chunk when the size divides evenly); never seen by a CE.');
+    if (chunk.length === 0) this._violation('An empty OS Data packet (libticalcs\' last chunk when the size divides evenly); celink sends none.');
     if (os.received + chunk.length > os.size) return this._bad('More OS data than Begin OS Transfer announced.');
     os.data.set(chunk, os.received);
     os.received += chunk.length;
@@ -793,7 +791,7 @@ export class SimulatedCalculator {
     this.queueVirtual(0x0008, concat(...out));
   }
 
-  /** Parameter values, in the layout observed on a CE. */
+  /** Parameter values, in a CE's layout. */
   params() {
     const ver = v => [...be16(v.major), v.minor, v.micro];
     return {

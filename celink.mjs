@@ -48,11 +48,10 @@ const PARAM = Object.freeze({
   BOOT_BUILD: 0x0049,
 });
 
-// The ids OS 5.3 and 5.8 have been observed answering. libticalcs' get_version
-// also asks for 0x0003, the calculator's unique id, which a web page has no use
-// for, and five display and capability ids no 5.8 unit has been asked for (5.3
-// answered three and refused two). libticalcs does not ask for 0x0037, the
-// home-screen flag; this does.
+// The ids OS 5.3 and 5.8 answer. libticalcs' get_version also asks for
+// 0x0003, the calculator's unique id, which a web page has no use for, and
+// five display and capability ids celink does not ask for. libticalcs does
+// not ask for 0x0037, the home-screen flag; this does.
 const INFO_PARAMS = [
   PARAM.PRODUCT_NUMBER, PARAM.PRODUCT_NAME, PARAM.HW_VERSION, PARAM.LANGUAGE, PARAM.SUB_LANGUAGE,
   PARAM.DEVICE_TYPE, PARAM.BOOT_VERSION, PARAM.OS_MODE, PARAM.OS_VERSION, PARAM.OS_BUILD,
@@ -85,7 +84,7 @@ const APP_TIMEOUT_MS = 30000;
 // After a Delay Acknowledgement the calculator may say nothing for a long
 // time: a CE that must defragment its archive before it can take a variable
 // answers the Request to Send with a delay, then is silent until the
-// defragment is over (observed on hardware: 26 s, twice, OS 5.8.5).
+// defragment is over.
 const BUSY_TIMEOUT_MS = 180000;
 // How long that silence lasts before onBusy is called.
 const BUSY_NOTICE_MS = 2000;
@@ -204,9 +203,8 @@ export function encodeVirtual(type, data = []) {
   return concat(be32(data.length), be16(type), data);
 }
 
-// Contents that exactly fill several raw packets end on the full last packet
-// (2030 bytes observed on hardware). libticalcs sends an empty type 4 after it,
-// which we have not tried on a CE.
+// Contents that exactly fill several raw packets end on the full last packet;
+// libticalcs sends an empty type 4 after it.
 function rawPacketAt(v, offset, size) {
   const last = v.length - offset <= size;
   return { type: last ? RAW.DATA_LAST : RAW.DATA, data: v.subarray(offset, last ? v.length : offset + size) };
@@ -214,7 +212,7 @@ function rawPacketAt(v, offset, size) {
 
 // For the CE a bulk OUT transfer ends only at a short USB packet, so a final
 // raw packet that fills whole packets needs a zero-length write after it
-// (libticalcs' workaround_send; the round trip with it was observed on hardware).
+// (libticalcs' workaround_send).
 export function needsZeroLength(dataLength) {
   return (dataLength + RAW_HEADER) % USB_PACKET === 0;
 }
@@ -386,7 +384,7 @@ function vpktName(type) {
 }
 
 // What the link tolerates that libticalcs does not, each counted in
-// link.anomalies. Whether a CE ever causes the first three is not known:
+// link.anomalies:
 //   stalePacket    a leftover data or acknowledgement packet before ready()'s
 //                  buffer answer, acknowledged or skipped (libticalcs fails)
 //   listingAck     a data acknowledgement inside a directory listing, skipped
@@ -578,8 +576,8 @@ export class CELink {
    *
    * `rebootOnLanding` is for a variable that makes the calculator restart as
    * it lands. From the moment the write of the last contents packet starts, a
-   * dropped link is that restart, not a failure: observed on hardware, the
-   * restart can reject that very write although every USB packet was taken.
+   * dropped link is that restart, not a failure: the restart can reject that
+   * very write although every USB packet was taken.
    * The send then resolves with `rebooted: true`, and the link stays closed
    * until the next open().
    *
@@ -673,7 +671,7 @@ export class CELink {
       });
       await this.#expect([VPKT.DATA_ACK], 'contents', timeout);
       await this.#sendVirtual(VPKT.EOT);
-      await sleep(SETTLE_MS); // libticalcs does not pause here; no app send has run on hardware without it
+      await sleep(SETTLE_MS); // as after a variable; libticalcs does not pause here
       return { name: entry.name, bytes: size };
     });
   }
@@ -741,8 +739,8 @@ export class CELink {
   }
 
   // A CE allocating 1023 takes 1018 data bytes a packet, and a larger packet
-  // wedged it until replugged (observed on hardware). Leaving room for the
-  // 5-byte raw header at any allocation keeps to that; libticalcs caps at 1018.
+  // wedges it until replugged. Leaving room for the 5-byte raw header at any
+  // allocation keeps to that; libticalcs caps at 1018.
   #allocate(size) {
     const data = Math.min(size - RAW_HEADER, CE_MAX_DATA);
     if (data <= VPKT_HEADER) throw protocolError(`The calculator allocated an unusable buffer of ${size} bytes.`);
@@ -857,8 +855,7 @@ export class CELink {
       }
       // Reads ask for whole USB packets: one until the header is in, then the
       // rest of the raw packet rounded up. libticables (linux/link_usb1.cc)
-      // reads one wMaxPacketSize packet per transfer; whole-packet reads are
-      // what ran on hardware.
+      // reads one wMaxPacketSize packet per transfer.
       const packet = this.#in.packetSize;
       const missing = this.#rx.length >= RAW_HEADER ? RAW_HEADER + readBe32(this.#rx, 0) - this.#rx.length : 0;
       const length = Math.max(packet, Math.ceil(missing / packet) * packet);

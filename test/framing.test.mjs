@@ -23,7 +23,7 @@ test('a raw packet is a 4-byte size, a type and the data', () => {
   assert.equal(decodeRaw(fromHex('00 00 00 04 01 00')), null, 'an incomplete packet');
 });
 
-test('taken by a CE: the mode ping goes as one type 4 raw packet', async () => {
+test('the mode ping goes as one type 4 raw packet', async () => {
   const { sim } = await connect();
   assert.deepEqual(dataPackets(sim, 'out').map(hex), ['00 00 00 10 04 00 00 00 0A 00 01 00 03 00 01 00 00 00 00 07 D0']);
 });
@@ -63,7 +63,7 @@ test('a virtual packet whose first raw packet is shorter than its header is a pr
   assert.throws(() => joinVirtual([fromHex('00 00 00'), fromHex('01 00 0D 01')]), { code: 'PROTOCOL', message: /6-byte header/ }, 'a header split across raw packets');
 });
 
-test('observed on hardware: an exact fill ends on its full last packet, at 1012 and 2030 bytes', async () => {
+test('an exact fill ends on its full last packet, at 1012 and 2030 bytes', async () => {
   for (const [n, packets] of [[1012, [[4, 1018]]], [2030, [[3, 1018], [4, 1018]]]]) {
     const { sim, link } = await connect();
     // n counts the app variable's own size word, so 6 + n fills 1018-byte packets exactly.
@@ -75,7 +75,7 @@ test('observed on hardware: an exact fill ends on its full last packet, at 1012 
   }
 });
 
-test('observed on hardware: a final packet filling whole USB packets is followed by a zero-length write (53 and 1071 bytes)', async () => {
+test('a final packet filling whole USB packets is followed by a zero-length write (53 and 1071 bytes)', async () => {
   assert.equal(needsZeroLength(59), true, '53 bytes of contents: 6 + 53 + 5 = 64');
   assert.equal(needsZeroLength(1018), false);
   // [variable size, zero-length writes]: 1071 is two packets, the last 6 + 1071 - 1018 + 5 = 64 bytes.
@@ -112,13 +112,13 @@ async function sendsWithin(allocation, perPacket) {
   noViolations(sim);
 }
 
-test('observed on hardware: an allocation of 1023 means 1018 data bytes a packet, the size libticalcs clamps a CE to', async () => {
+test('an allocation of 1023 means 1018 data bytes a packet, the size libticalcs clamps a CE to', async () => {
   await sendsWithin(1023, 1018);
 });
 
 test('a smaller allocation also counts the header, which libticalcs does not', async () => {
-  // Never observed below 1023: celink leans small, since an oversize packet
-  // wedges the calculator and a short one costs nothing.
+  // celink leans small, since an oversize packet wedges the calculator and a
+  // short one costs nothing.
   for (const [allocation, perPacket] of [[1018, 1013], [255, 250]]) await sendsWithin(allocation, perPacket);
 });
 

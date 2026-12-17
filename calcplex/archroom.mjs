@@ -5,14 +5,8 @@
 // nothing newer than ES2018, so a page can check the room before it loads the
 // sender (and in browsers too old for the sender's own syntax).
 
-// The archive refuses a variable while it still lists free space: it behaves
-// as if a variable must fit inside one 64 KB flash sector's free run and one
-// sector is held back for garbage collection. Observed in an emulator running
-// OS 5.8.5: with 190 KB listed free a 40 KB variable fitted and a 45 KB one
-// was refused, a game whose files needed 88 KB was refused with 190 KB free,
-// and one whose files needed 354 KB (four of them 64 KB) was refused with
-// 490 KB free. So a send needs room for itself, for its two largest archived
-// variables once more, and one sector beyond that.
+// A send counts as fitting when the archive's free figure covers it, its two
+// largest archived variables once more, and one 64 KB sector beyond that.
 export const ARCHIVE_MARGIN = 65536;
 
 /**
@@ -33,16 +27,14 @@ export function archiveRoom(sizes) {
   return { need, reserve: need ? largest + second + ARCHIVE_MARGIN : 0 };
 }
 
-// The same rule by sector, from the calculator's listing. Observed in an
-// emulator running OS 5.3.0, 5.3.1 and 5.8.5, reading the flash: the archive
-// is a run of 64 KB sectors, each a status byte and 65,535 bytes; a variable
-// never crosses a sector's end; its entry there is its size, its name and 10
-// bytes of header; one erased sector is always held back; and the free figure
-// counts every sector's unused tail. So the free figure alone cannot say
-// whether a variable fits: 312 KB free in whole sectors took a send that
-// 475 KB free in tails refused. A new variable goes into the first sector
-// with room for it, else into an erased one; a garbage collection repacks
-// the live variables first fit in their flash order.
+// The same rule by sector, from the calculator's listing. The archive is a
+// run of 64 KB sectors, each a status byte and 65,535 bytes; a variable never
+// crosses a sector's end; its entry there is its size, its name and 10 bytes
+// of header; one erased sector is always held back; and the free figure
+// counts every sector's unused tail, so the free figure alone cannot say
+// whether a variable fits. A new variable goes into the first sector with
+// room for it, else into an erased one; a garbage collection repacks the
+// live variables first fit in their flash order.
 export const SECTOR_BYTES = 65535;
 
 /** A variable's room in an archive sector: its size, its name and the header. */

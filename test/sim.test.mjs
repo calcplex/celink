@@ -16,7 +16,7 @@ const silent = async (sim, ms = 50) => Promise.race([
   new Promise(resolve => setTimeout(() => resolve('silent'), ms)),
 ]);
 
-test('observed on hardware: at an allocation of 1023, a 1023-data-byte packet wedges the calculator until it is replugged', async () => {
+test('at an allocation of 1023, a 1023-data-byte packet wedges the calculator until it is replugged', async () => {
   const host = await rawHost();
   await host.write(1, [0, 0, 4, 0]);
   assert.equal(hex(await host.read()), '00 00 00 04 02 00 00 03 FF');
@@ -36,7 +36,7 @@ test('observed on hardware: at an allocation of 1023, a 1023-data-byte packet we
   assert.equal(hex(await fits.read()), ACK, '1018 data bytes are taken');
 });
 
-test('the simulator counts the raw header against a smaller allocation too, which is inferred', async () => {
+test('the simulator counts the raw header against a smaller allocation too', async () => {
   const host = await rawHost({ allocation: 100 });
   await host.write(1, [0, 0, 4, 0]);
   await host.read();
@@ -44,7 +44,7 @@ test('the simulator counts the raw header against a smaller allocation too, whic
   assert.match(host.sim.violations[0], /96 data bytes \(101 in all\) exceeds the allocation of 100/);
 });
 
-test('modelled on libticalcs\' workaround_send: a final packet of whole USB packets with no zero-length write after it wedges the calculator', async () => {
+test('a final packet of whole USB packets with no zero-length write after it wedges the simulator', async () => {
   const host = await rawHost();
   await host.ready();
   await host.write(4, encodeVirtual(PARAM_REQ, new Uint8Array(53))); // 64 bytes on the wire
@@ -54,7 +54,7 @@ test('modelled on libticalcs\' workaround_send: a final packet of whole USB pack
   assert.match(host.sim.violations[0], /without the zero-length write/);
 });
 
-test('observed on hardware: a full data packet then an empty type 4 wedges the calculator', async () => {
+test('a full data packet then an empty type 4 wedges the calculator', async () => {
   const host = await rawHost();
   await host.ready();
   const v = encodeVirtual(PARAM_REQ, new Uint8Array(1012));
@@ -65,7 +65,7 @@ test('observed on hardware: a full data packet then an empty type 4 wedges the c
   assert.match(host.sim.violations[0], /empty type 4 followed a single full data packet/);
 });
 
-test('libticalcs\' empty type 4 after several full packets is flagged, since no CE has been sent one, and then read', async () => {
+test('libticalcs\' empty type 4 after several full packets is flagged, and then read', async () => {
   const host = await rawHost();
   await host.ready();
   const ids = Array.from({ length: 1014 }, () => be16(0x0001)).flat(); // 2 + 2 * 1014 = 2030 bytes: two full packets
@@ -77,7 +77,7 @@ test('libticalcs\' empty type 4 after several full packets is flagged, since no 
   await host.write(4, []);
   assert.equal(hex(await host.read()), ACK, 'acknowledged');
   assert.equal(host.sim.wedged, false);
-  assert.match(host.sim.violations[0], /not tried here on a CE/);
+  assert.match(host.sim.violations[0], /framing for an exact fill/);
 });
 
 test('empty data packets that end nothing, and stray zero-length writes, are violations', async () => {
@@ -97,7 +97,6 @@ test('data before the buffer size is negotiated is a violation', async () => {
   assert.match(host.sim.violations[0], /before the buffer size was negotiated/);
 });
 
-// A CE answered 0x0001 on hardware; that its host had not pinged is inferred.
 test('a command before the mode ping is refused with 0x0001', async () => {
   const host = await rawHost();
   await host.write(1, [0, 0, 4, 0]);
