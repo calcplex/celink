@@ -32,7 +32,7 @@ export async function digest(bytes) {
 // apart: the real A that `5→A` leaves behind never blocks program A.
 export const NAMED = [TYPE.PROGRAM, TYPE.PROTECTED_PROGRAM, TYPE.APPVAR, TYPE.TEMP_PROGRAM, TYPE.GROUP];
 
-export const TICONNECT_URL = 'https://education.ti.com/en/products/computer-software/ti-connect-ce-sw';
+export const TICONNECT_URL = 'https://education.ti.com/en/products/computer-software/ti-connect-ce-sw.html';
 
 export const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -635,7 +635,7 @@ export function familyPage(doc = globalThis.document) {
 
 // arTIfiCE v3 installs through TI's Inequality Graphing app, so the installer
 // reads the app list before asking for a RAM reset.
-export const INEQUALZ_URL = 'https://education.ti.com/en/software/details/en/8C7FB96338F9469BB9D970AFC034EC39/inequality-graphing-app';
+export const INEQUALZ_URL = 'https://education.ti.com/en/software/details/en/8C7FB96338F9469BB9D970AFC034EC39/inequality-graphing-app.html';
 
 /** Whether list() rows show Inequalz: 'present', 'missing', or 'unknown' when there is no listing. */
 export function inequalzStatus(rows) {
