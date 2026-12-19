@@ -537,7 +537,17 @@ function markPicker(err) {
   if (err && typeof err === 'object' && PICKER_CODES.includes(err.code)) err.picker = true;
   return err;
 }
-function say(text) { const el = $('#cec-status'); if (el) el.textContent = ownKeys(text || ''); }
+function say(text) {
+  const el = $('#cec-status');
+  if (!el) return;
+  // The device list's prompt, on a screen that already shows its line under
+  // the button (.cec-app-pickline): the status line says that line instead,
+  // beside the spinner, and the stylesheet hides the one under the button
+  // while the status says anything, so the instruction shows once.
+  const line = text === 'Pick your calculator in the browser window that opens.' && root().querySelector('.cec-app-pickline');
+  if (line) text = line.textContent;
+  el.textContent = ownKeys(text || '');
+}
 function fail(err) {
   const el = $('#cec-error');
   if (!el) return;
@@ -1530,12 +1540,10 @@ const appCredits = () => (CREDITS.length ? `<details class="cec-app-credits">
 // jailbreak needed, already jailbroken) shows all four full.
 const appDone = () => /^(play|native|v21_found|back|v21_run)/.test(state.screen || '');
 function appProgress() {
-  // Updating to OS 5.4.0 is the native route's Install step, done once it is.
-  const native = state.info?.route === 'native' && !/^os540_/.test(state.screen || '') && !state.os540Done;
   const done = appDone();
   const at = done ? STEPS.length - 1 : state.step;
   const segs = STEPS.map((label, i) => {
-    const cls = native && i === 2 ? 'is-skipped' : done || i < at ? 'is-done' : i === at ? 'is-now' : '';
+    const cls = done || i < at ? 'is-done' : i === at ? 'is-now' : '';
     return `<li class="${cls}"${i === at ? ' aria-current="step"' : ''}><span>${label}</span></li>`;
   }).join('');
   return `<nav class="cec-progress cec-app-progress" aria-label="Progress"><ol>${segs}</ol>
