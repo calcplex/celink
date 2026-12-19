@@ -28,6 +28,7 @@ The jailbreak installer's page:
 | `exit-panel.mjs` | The exit test mode page's one-button panel |
 | `feedback-box.mjs` | The feedback box a page opens under a question, and the link under a failed connect or send |
 | `core.mjs`, `gamesend.mjs` | As above, as these pages serve them |
+| `external/` | `ce-send.mjs` as an external site serves it: Delete without the arrow menu, connect help on program pages, and `data-ce-holdback`. It imports the rest from `ce-send/` |
 
 On the site the build points their imports of the library at its served
 copies. `installer.mjs` and `ce-send.mjs` start on import and need the

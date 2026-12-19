@@ -120,7 +120,9 @@ libticonv's tokens and character set; statistics and window variable names
 
 The page code calcplex.com runs on top of celink: the Send to calculator
 buttons, the TI-84 Plus CE jailbreak installer and the exit test mode pages.
-It is served together with the library, so its source is here too. See
+It is served together with the library, so its source is here too. An
+external site also serves the Send to calculator buttons, built with its own
+settings; its `ce-send.mjs` is in `calcplex/ce-send/external/`. See
 [calcplex/README.md](calcplex/README.md).
 
 ## Tests
