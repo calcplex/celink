@@ -55,7 +55,6 @@ const ART = '/ti84plusce-jailbreak-tutorial/connection.svg';
 // The game the Play screen sends: one assembly program, no C libraries.
 // `name` is the variable inside the file.
 const GAME = { id: 'cec-snake', label: 'Snake', file: '/downloads/ce/SnakeCE.8xg', name: 'SNAKE' };
-const ARCHIVING = 'https://education.ti.com/en/customer-support/knowledge-base/ti-83-84-plus-family/product-usage/34936';
 // Walkthroughs: a numbered list of key presses over emulator screenshots,
 // stepped by the reader (nothing animates). Frame i is the screen step i
 // happens on; `done` is the result, beside the last frame. A walk's frames
@@ -951,7 +950,7 @@ function viewV3Reset() {
   paint(`
     <h2>Clear the calculator's RAM</h2>
     <div class="warn"><p>This erases every program and variable that is not archived.
-      <a href="${ARCHIVING}" target="_blank" rel="noopener nofollow">Archive</a> or back up anything
+      Archive or back up anything
       you want to keep first.</p></div>
     ${walk('ce-jb-reset-ram')}
     <div class="cec-actions"><div class="wp-block-button"><button type="button" class="wp-block-button__link no-border-radius" id="cec-next">The RAM is cleared</button></div></div>
@@ -1830,7 +1829,7 @@ function appInequalzUnsure() {
   $('#cec-ineq-send').onclick = () => { if (!state.busy) viewNoInequalz(); };
 }
 
-const ARCHIVE_LINK = `<a href="${ARCHIVING}" target="_blank" rel="noopener nofollow">Archive</a>`;
+const ARCHIVE_LINK = 'Archive';
 // v3's RAM step. With the keys on (and the chain not yet running) it is the
 // one screen before everything: what the page will do, the erase warning, one
 // button. Under the chain, and with the keys off, it is the steps by hand.
