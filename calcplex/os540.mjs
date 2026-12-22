@@ -6,7 +6,7 @@
 // and the page sends it. The file is TI's and is never fetched, hosted or
 // changed here. Only 5.4.0, only to a calculator older than 5.3.
 import { BOOT_MODE_REFUSAL, parseOSFile, sameUsbDevice, sendOS } from '../celink-os.mjs';
-import { esc, helpHtml, refusal } from './core.mjs';
+import { esc, helpHtml, isChromeOS, refusal } from './core.mjs';
 import { OS_540_URL, connectAfresh, offersOs540, reconnect } from './connect.mjs';
 
 /** The one OS this page sends, and the calculators it sends it to (older than `below`). */
@@ -63,7 +63,9 @@ function identifiedHere(transport) {
   return sameUsbDevice(transport.device, transport.identified);
 }
 
-const WAITING_ELSEWHERE = 'Your calculator is waiting for its operating system. Send it the OS it had with TI Connect CE, then press Start over.';
+// TI Connect CE has no Chrome OS version.
+const waitingElsewhere = () => `Your calculator is waiting for its operating system. Send it the OS it had with TI Connect CE${
+  isChromeOS(navigator) ? ' on a Windows or Mac computer' : ''}, then press Start over.`;
 
 /** True when a connect found a calculator waiting for an OS: it refuses the normal mode with 0x0009. */
 export function waitingForOS(err) {
@@ -87,7 +89,7 @@ export function osSendText(err) {
     case 'OS_VERSION': return err.page ? err.message : "That file isn't OS 5.4.0 for the TI-84 Plus CE.";
     case 'OS_TOO_NEW': return 'This calculator already has OS 5.3 or later.';
     case 'NOT_A_CE': return "This isn't a TI-84 Plus CE.";
-    case 'NOT_IDENTIFIED': return WAITING_ELSEWHERE;
+    case 'NOT_IDENTIFIED': return waitingElsewhere();
     case 'BATTERY_LOW': return 'The battery is low. Charge the calculator, then send again.';
     case 'OS_REFUSED': return 'The calculator refused this OS. Nothing changed on it.';
     default: break;
@@ -462,7 +464,7 @@ export function os540Screens(ui) {
   function found() {
     ui.trackStep('os540_waiting_found');
     if (pending() && identifiedHere(ui.transport)) return waiting({ lead: 'The calculator waits for its OS. An update from this page stopped part way.' });
-    throw refusal('WAITING_FOR_OS', WAITING_ELSEWHERE);
+    throw refusal('WAITING_FOR_OS', waitingElsewhere());
   }
 
   return { box, wire, found, waiting, sent, link, wireLink, start, landed };

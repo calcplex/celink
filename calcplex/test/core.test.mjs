@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  LEAVE_SHELL_KEY, OFFICIAL, ROUTES, RUNNING_TEXT, archiveMode, calcParams, checkCalculator, compatibility, digest,
+  LEAVE_SHELL_KEY, OFFICIAL, ROUTES, RUNNING_TEXT, prgmHint, archiveMode, calcParams, checkCalculator, compatibility, digest,
   downloadParams, esc, failReason, fetchOfficial, identifyOfficial, inequalzStatus, installerFailReason, isCE,
   isChromeOS, isWindows, jbPromptChoice, NOT_CE_REASONS, notCEParams, productHex, INSTALLER_RETURNS, installerReturn, installerWithReturn, launchesArchived, linkDead, linkReason, needsAsm, officialFiles, openDetail,
   pageErrorText, parseFlashApp, parseVariable, programRunning, refusal, refusalText, refusedAt, resumable,
@@ -405,8 +405,14 @@ test('a running program keeps its analytics: reason calc_error_54, not calc_busy
 test('the running-program words: plain, the same on every route, the shell key only on the installer', () => {
   assert.match(refusalText({ code: 'CALC_ERROR', calcError: 0x0036, op: 'send' }), /a program is running on the calculator/);
   assert.match(refusalText({ code: 'CALC_ERROR', calcError: 0x0036, op: 'sendApp' }), /^The calculator refused the app .*a program is running/);
-  assert.equal(RUNNING_TEXT, "Your calculator is running a program. Quit the program and go back to the home screen, then try again.");
+  assert.equal(RUNNING_TEXT, "Your calculator is running a program or app. Quit it and go back to the home screen, then try again.");
   assert.equal(LEAVE_SHELL_KEY, 'mode');
+});
+
+test('start sentences: TI-Basic comes after prgm with the Python app, and only then', () => {
+  assert.equal(prgmHint('SNAKE', true), 'Press prgm, choose TI-Basic, pick SNAKE, and press enter twice.');
+  assert.equal(prgmHint('SNAKE', false), 'Press prgm, pick SNAKE, and press enter twice.');
+  assert.equal(startHint('5.8.4.0058', 'SNAKE', undefined, true), 'Press prgm, choose TI-Basic, run A, and pick SNAKE.');
 });
 
 test('archive mode by page: every page archives programs, the math page included', () => {

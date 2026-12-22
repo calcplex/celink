@@ -98,13 +98,20 @@ export function launchesArchived(version) {
 /**
  * How to start the assembly program `name`, as one sentence. `route` is the
  * calculator's start route when the page knows its tools (gamesend's
- * startRoute: v21 with AsmHook2 starts from prgm, as v3).
+ * startRoute: v21 with AsmHook2 starts from prgm, as v3). `python` is
+ * inspect's `pythonApp`: with TI's Python app on it, prgm first asks for
+ * TI-Basic or Python.
  */
-export function startHint(version, name, route = compatibility(version)) {
-  if (route === 'v21') return `Press prgm, run A, and pick ${name}.`;
+export function startHint(version, name, route = compatibility(version), python = false) {
+  if (route === 'v21') return `Press ${prgmStep(python)}, run A, and pick ${name}.`;
   // The home screen line is Asm(prgmNAME, with no closing parenthesis.
   if (needsAsm(version)) return `Start it with Asm(: press 2nd, then 0 to open the catalog, scroll down to Asm( and press enter, then press prgm, pick ${name}, and press enter.`;
-  return `Press prgm, pick ${name}, and press enter twice.`;
+  return prgmHint(name, python);
+}
+const prgmStep = python => (python ? 'prgm, choose TI-Basic' : 'prgm');
+/** How to start `name` from the prgm list: every TI-Basic program, on any OS. */
+export function prgmHint(name, python = false) {
+  return `Press ${prgmStep(python)}, pick ${name}, and press enter twice.`;
 }
 
 // The keypad strip with prgm boxed, a crop of a photo of the calculator,
@@ -346,7 +353,10 @@ const MEMORY_FIX = "If the error says MEMORY, delete or archive a few programs y
 const RESEND = ['Try sending it again. ', SEND_AGAIN];
 const INSTALLER_LINK = { link: 'installer', text: 'jailbreak installer' };
 const FOLLOW_INSTALLER = ['Open the ', INSTALLER_LINK, ' and follow its steps for your calculator.'];
-const PYTHON_EDITION = 'On a Python edition, choose TI-Basic first';
+// The TI-Basic step with what follows it: for a calculator with the Python app
+// (`python` true), one without it (nothing), or one the page has not listed.
+const tiBasicFirst = (python, then = '') => (python === false ? []
+  : [`${python ? 'Choose' : 'On a Python edition, choose'} TI-Basic first${then}.`]);
 // The prgm list is sorted A to Z with the * ignored, and an archived program
 // shows with a * before its name; these pages archive every program on 5.3
 // and later, the versions that offer "I can't find it in prgm" and the math
@@ -369,22 +379,24 @@ function sentences(...list) {
 
 /**
  * "I can't find it in prgm", for a program `name` sent archived: the list's
- * order and the *, then the Python edition's menu, then a fresh send. The
+ * order and the *, then the Python app's menu, then a fresh send. The
  * games' choice and the math page's "Can't find it?" say this one answer.
+ * `python` is inspect's `pythonApp`.
  */
-export function findHelpAnswer(name) {
-  return sentences(IN_THE_LIST(name), `${PYTHON_EDITION}, then pick ${name}.`, ['Still not there? ', SEND_AGAIN]);
+export function findHelpAnswer(name, python) {
+  return sentences(IN_THE_LIST(name), ...tiBasicFirst(python, `, then pick ${name}`), ['Still not there? ', SEND_AGAIN]);
 }
 
 /**
  * The answer to one "Game didn't start?" choice: a list of parts, each a
  * string, { link: 'installer', text } for the page to turn into a link to
  * the jailbreak installer, or SEND_AGAIN for its button. [] for a route or
- * choice with no answer. `jb` 'shell' answers SHELL_CHOICES.
+ * choice with no answer. `jb` 'shell' answers SHELL_CHOICES. `python` is
+ * inspect's `pythonApp`.
  */
-export function startHelpAnswer(route, choice, { os, name, jb, shell: shellName }) {
+export function startHelpAnswer(route, choice, { os, name, jb, shell: shellName, python }) {
   const reopenHook = `Press apps and open AsmHook2, then start ${name} again from prgm.`;
-  const notListed = () => findHelpAnswer(name);
+  const notListed = () => findHelpAnswer(name, python);
   const shell = {
     error: () => sentences(`Start ${name} from ${shellName || 'your shell'}, not from prgm.`, MEMORY_FIX),
     other: () => sentences(RESEND),
@@ -402,14 +414,14 @@ export function startHelpAnswer(route, choice, { os, name, jb, shell: shellName 
       other: () => sentences(reopenHook, MEMORY_FIX, ['Still stuck? ', ...FOLLOW_INSTALLER]),
     },
     v21: {
-      error: () => sentences(`Games start from arTIfiCE on this calculator: ${lowerFirst(startHint(os, name))}`, MEMORY_FIX),
-      no_a: () => sentences(`${PYTHON_EDITION}.`, ['Still no A? ', ...FOLLOW_INSTALLER]),
+      error: () => sentences(`Games start from arTIfiCE on this calculator: ${lowerFirst(startHint(os, name, undefined, python))}`, MEMORY_FIX),
+      no_a: () => sentences(...tiBasicFirst(python), [python === false ? '' : 'Still no A? ', ...FOLLOW_INSTALLER]),
       other: () => sentences(RESEND, ['Still stuck? ', ...FOLLOW_INSTALLER]),
     },
     native: {
       // 5.2 and earlier run only from RAM: a copy in archive (sent another
       // way, or by an older version of this page) says ERROR: ARCHIVED.
-      error: () => sentences(startHint(os, name), ...(needsAsm(os) ? [['If it says ARCHIVED, ', SEND_AGAIN, ' puts it back in RAM.']] : []), MEMORY_FIX),
+      error: () => sentences(startHint(os, name, undefined, python), ...(needsAsm(os) ? [['If it says ARCHIVED, ', SEND_AGAIN, ' puts it back in RAM.']] : []), MEMORY_FIX),
       not_listed: notListed,
       // No jailbreak on this route, so never the installer.
       other: () => sentences(RESEND),
@@ -1342,7 +1354,7 @@ export function programRunning(err) {
 }
 // The key that leaves the arTIfiCE shell.
 export const LEAVE_SHELL_KEY = 'mode'; // clear does nothing in the arTIfiCE v2.1 shell; mode returns to the home screen
-export const RUNNING_TEXT = "Your calculator is running a program. Quit the program and go back to the home screen, then try again.";
+export const RUNNING_TEXT = "Your calculator is running a program or app. Quit it and go back to the home screen, then try again.";
 
 // Plain words for the calculator's refusals. celink's own messages keep
 // libticalcs' technical wording.

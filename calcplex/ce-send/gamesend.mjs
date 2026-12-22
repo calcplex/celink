@@ -211,6 +211,8 @@ const listedName = (j, r) => (j.types.includes(TYPE.FLASH_APP) ? String(r.name).
 const matches = (j, r) => listedName(j, r) === j.name && j.types.includes(r.type) && (j.size == null || r.size === j.size);
 // TI's Python app, by name and type only: its size changes with its version.
 const PYTHON_APP = { name: 'Python', types: [TYPE.FLASH_APP] };
+/** Whether a listing shows TI's Python app: prgm then first asks for TI-Basic or Python. */
+export const hasPythonApp = rows => rows.some(r => matches(PYTHON_APP, r));
 
 /**
  * The jailbreak tools a listing may show, as fixed labels: an app by name
@@ -299,7 +301,7 @@ export async function inspect(openLink, { family = false } = {}) {
     }
     if (real) tools.push(j.tool);
   }
-  return { ...calc, tools, rows, owned: [], pythonApp: rows.some(r => matches(PYTHON_APP, r)) };
+  return { ...calc, tools, rows, owned: [], pythonApp: hasPythonApp(rows) };
 }
 
 /**

@@ -23,6 +23,7 @@ import { CETransport } from './transport.mjs';
 import { OS_540_URL, connectAfresh, connectFailScreen, noUsbKind, offersOs540, reconnect, runningText } from './connect.mjs';
 import { os540Screens, waitingForOS } from './os540.mjs';
 import { pickCalculator, sendGame } from './gamesend.mjs';
+import { hasPythonApp } from './gamesend.mjs';
 import {
   INEQUALZ_URL, LEAVE_SHELL_KEY, OFFICIAL, PREVIEW_HOST, ROUTES, RUNNING_TEXT, TICONNECT_URL, archiveMode, calcParams, compatibility, esc,
   fetchOfficial, identifyOfficial, inequalzStatus, installerFailReason, installerReturn, isChromeOS, isWindows, keyHelpHtml, keyNames, linkDead, modelLabel, mountKeyHelp,
@@ -295,7 +296,7 @@ function reportFix(choice) {
     'If it froze instead, unplug the cable, press the reset button on the back of the calculator, then press Start over.',
   ]);
   if (choice === 'wont_start') return p([
-    i ? esc(startHint(i.os, 'the game')) : 'Start games the way the Play step shows for your calculator.',
+    i ? esc(startHint(i.os, 'the game', undefined, i.pythonApp)) : 'Start games the way the Play step shows for your calculator.',
     // Same tab: this page lets go of the calculator on leaving, so the games page can open it.
     `If it mentions LibLoad or libraries, send the game again from <a href="${GAMES}">our games page</a>.`,
   ]);
@@ -1072,9 +1073,9 @@ async function freeToSend() {
   throw refusal('RUNNING_BEFORE', runningBeforeText());
 }
 const runningBeforeText = () => [
-  'A program is running on your calculator, so it can\'t take files.',
+  'A program or app is open on your calculator, so it can\'t take files.',
   `If it shows arTIfiCE's list of games, press ${LEAVE_SHELL_KEY} to leave it.`,
-  'If it\'s another program, quit it. Then press the button again.',
+  'If it\'s something else, quit it. Then press the button again.',
 ].filter(Boolean).join(' ');
 
 // arTIfiCE alone, for someone who does not want Snake. It lands on the Run
@@ -1153,8 +1154,9 @@ const CHECKS = {
     no: () => [
       'No A after you press prgm? Press Start over and send arTIfiCE again.',
       'prgmA is still on the home screen? Press enter.',
-      'On a Python edition, prgm asks for TI-Basic or Python first. Choose TI-Basic.',
-    ],
+      state.info?.pythonApp ? 'Choose TI-Basic after you press prgm.'
+        : state.info?.pythonApp === false ? '' : 'On a Python edition, prgm asks for TI-Basic or Python first. Choose TI-Basic.',
+    ].filter(Boolean),
   },
 };
 const checkBlock = kind => (CHECKS[kind].link ? `
@@ -1341,7 +1343,7 @@ async function sendGameTo(game) {
 function sendGameButton(game) {
   work(async () => {
     const r = await sendGameTo(game);
-    say(`${game.label} is on the calculator. ${startHint(String(state.info?.os || r.os), game.name)}`);
+    say(`${game.label} is on the calculator. ${startHint(String(state.info?.os || r.os), game.name, undefined, state.info?.pythonApp)}`);
     if (APP) appSent();
     $('#cec-howto')?.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest' });
   });
@@ -1677,6 +1679,7 @@ async function appLookForJailbreak(route) {
     say('Checking your calculator.');
     const rows = await transport.directory();
     state.apps = rows;
+    state.info.pythonApp = hasPythonApp(rows);
     if (rows.some(r => r.type === TYPE_FLASH_APP && /^asmhook2$/i.test(String(r.name).replace(/[\s\0]+$/, '')))) found = 'hook';
     else if (route === 'v21' && await hasArtificeA(rows)) found = 'a';
     say('');
@@ -1940,15 +1943,16 @@ function appV3Finish() {
 function appStartLines(name) {
   const os = String(state.info?.os || '');
   const route = state.info?.route;
+  const prgm = state.info?.pythonApp ? '<kbd>prgm</kbd>, choose TI-Basic' : '<kbd>prgm</kbd>';
   // AsmHook2 switched on (the AsmHook2 route, or Turn it on): games from prgm.
-  if (route === 'v21' && state.hookOn) return [`Press <kbd>prgm</kbd>, pick ${name}, then press <kbd>enter</kbd> twice.`];
-  if (route === 'v21') return ['Press <kbd>prgm</kbd>, pick A, then press <kbd>enter</kbd> twice.', `Pick ${name} and press <kbd>enter</kbd>.`];
+  if (route === 'v21' && state.hookOn) return [`Press ${prgm}, pick ${name}, then press <kbd>enter</kbd> twice.`];
+  if (route === 'v21') return [`Press ${prgm}, pick A, then press <kbd>enter</kbd> twice.`, `Pick ${name} and press <kbd>enter</kbd>.`];
   if (route === 'native' && needsAsm(os)) return ['Press <kbd>2nd</kbd> <kbd>0</kbd>, pick Asm( and press <kbd>enter</kbd>.', `Press <kbd>prgm</kbd>, pick ${name}, then press <kbd>enter</kbd> twice.`];
-  return [`Press <kbd>prgm</kbd>, pick ${name}, then press <kbd>enter</kbd> twice.`];
+  return [`Press ${prgm}, pick ${name}, then press <kbd>enter</kbd> twice.`];
 }
 // The first prgm is the key help (a picture of the key on hover or click).
-const appStartList = name => `<ol class="cec-app-start">${appStartLines(name).map(l => `<li>${l}</li>`).join('').replace('<kbd>prgm</kbd>', keyHelpHtml('cec'))}</ol>
-    <p class="cec-app-hint">On a Python edition, <kbd>prgm</kbd> first asks TI-Basic or Python. Pick TI-Basic.</p>`;
+const appStartList = name => `<ol class="cec-app-start">${appStartLines(name).map(l => `<li>${l}</li>`).join('').replace('<kbd>prgm</kbd>', keyHelpHtml('cec'))}</ol>${state.info?.pythonApp === undefined ? `
+    <p class="cec-app-hint">On a Python edition, <kbd>prgm</kbd> first asks TI-Basic or Python. Pick TI-Basic.</p>` : ''}`;
 // The last screen: how to start a game, and the way on. `send` is the Snake
 // row a screen shows above it when no game is on the calculator yet.
 function appStart({ title = 'Your calculator is jailbroken', lead = '', screen, step = 3, name = 'your game', keys = '', send = '', tail = '' }) {
