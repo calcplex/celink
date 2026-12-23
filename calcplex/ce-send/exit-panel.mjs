@@ -89,6 +89,8 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
   let picker = '';        // this click's device list, when one was shown
   let listShown = false;  // a device list was opened on this page load
   const crossLink = () => `<a href="${esc(T.other.href)}">Use the ${esc(T.other.short)} tool</a>.`;
+  const notListed = T.listShowsOther ? '' : `Have a ${esc(T.other.name)}? It won't show in the list. ${crossLink()}`;
+  const lines = (...parts) => parts.filter(Boolean).join('<br>');
   // A transport's help block (.ce-fix) goes in the send box's help card, as
   // the game pages' box shows its help: centred in the box's text column
   // (.evo-status.evo-box), framed by the CE stylesheet's card (.ce-card-status).
@@ -146,7 +148,7 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
       if (!here) {
         track('exit_test_mode_list', {});
         listShown = true;
-        status.textContent = WORDS.picking;
+        say(status, '', lines(WORDS.picking, notListed));
         try {
           await T.pick();
           picker = T.pickerParams().picker || '';
@@ -163,8 +165,7 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
           if (T.isCancel(err)) {
             last = 'cancelled';
             track('exit_test_mode_cancel', picker ? { picker } : {});
-            const help = T.failHtml(err) ?? '';
-            const html = T.listShowsOther ? help : `${help} Have a ${esc(T.other.name)}? ${crossLink()}`;
+            const html = lines(notListed, T.failHtml(err));
             say(status, helpCard(html), html);
             return;
           }
