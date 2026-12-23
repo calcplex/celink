@@ -182,12 +182,12 @@ export function failKind(err, { win = false, cros = false, installerTab = false,
   const reason = failReason(err);
   const detail = openDetail(err);
   if (reason === 'no_device') return win ? 'win_nodevice' : 'nodevice';
-  if (reason === 'open_failed' && detail === 'open_security') {
-    if (win) return 'win_security';
-    return cros && !installerTab ? 'chromeos_refused' : null;
+  if (reason === 'open_failed') {
+    if (win && detail === 'open_security') return 'win_security';
+    if (cros) return detail === 'claim_network' ? 'claimed' : 'chromeos_refused';
+    // After a click through to the installer in another tab, the page's own words name that tab.
+    if (detail === 'claim_network') return installerTab ? null : 'claimed';
   }
-  // After a click through to the installer in another tab, the page's own words name that tab.
-  if (reason === 'open_failed' && detail === 'claim_network') return installerTab ? null : 'claimed';
   if (reason === 'evo' && twin) return 'evo_twin';
   return null;
 }

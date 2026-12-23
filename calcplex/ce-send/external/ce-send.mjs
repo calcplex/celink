@@ -334,9 +334,10 @@ const CHROMEOS_TEXT = {
 // This page's sentences by reason, the platform's own first. A function of
 // the page, which mount() sets after this module loads.
 // After a click through to an installer on another site, a refused open
-// names that tab first: it may still hold the calculator.
+// names that tab first: it may still hold the calculator. A Chromebook keeps
+// its own words, which cover any tab.
 const INSTALLER_TAB_TEXT = { open_failed: "Couldn't connect. Close the jailbreak tab and anything else using the calculator (like TI Connect CE or another tab), unplug it and plug it back in, then try again." };
-const ownText = err => ({ ...OUTCOME_TEXT, link_lost: lostText(), timeout: stallText(err, { page: basic() ? 'math' : page, route: calc?.route }) ?? lostText(), evo: evoText(wordsPage()), ...(CROS ? CHROMEOS_TEXT : {}), ...(WIN ? WINDOWS_TEXT : {}), ...(wentToInstaller ? INSTALLER_TAB_TEXT : {}), ...(WIN && openDetail(err) === 'open_security' ? { open_failed: WINDOWS_SECURITY_TEXT } : {}) });
+const ownText = err => ({ ...OUTCOME_TEXT, link_lost: lostText(), timeout: stallText(err, { page: basic() ? 'math' : page, route: calc?.route }) ?? lostText(), evo: evoText(wordsPage()), ...(CROS ? CHROMEOS_TEXT : {}), ...(WIN ? WINDOWS_TEXT : {}), ...(wentToInstaller && !CROS ? INSTALLER_TAB_TEXT : {}), ...(WIN && openDetail(err) === 'open_security' ? { open_failed: WINDOWS_SECURITY_TEXT } : {}) });
 const errorText = err => pageErrorText(err, { page: wordsPage(), own: ownText(err) });
 // errorText as HTML: a TI-84 Evo gets a link to the site's Evo page.
 const errorHtml = err => (failReason(err) === 'evo' ? evoHtml(wordsPage(), evoAddress(wordsPage(), SETUP.ceEvo)) : esc(errorText(err)));

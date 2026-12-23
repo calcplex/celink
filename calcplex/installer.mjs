@@ -288,7 +288,7 @@ function reportFix(choice) {
     'Use the cable that came with the calculator. Some cables only charge.',
   ]);
   if (choice === 'in_use') return p([
-    'Close TI Connect CE and any other tab using the calculator.',
+    onChromeOS() ? 'Close any other tab using the calculator.' : 'Close TI Connect CE and any other tab using the calculator.',
     'Then unplug it, plug it back in and try again.',
   ]);
   if (choice === 'froze') return p([
