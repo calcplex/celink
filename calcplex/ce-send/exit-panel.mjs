@@ -43,6 +43,7 @@ export const WORDS = {
   checking: 'Checking your browser…',
   plug: short => `Plug your ${short} into this computer, turn it on, and click Exit test mode.`,
   ready: '<strong>Calculator connected.</strong> Click Exit test mode below.',
+  shut: '<strong>Calculator not connected.</strong>',
   picking: 'Select your calculator in the popup…',
   working: 'Taking the calculator out of test mode…',
   done: '<strong>Test mode is off.</strong>',
@@ -84,6 +85,7 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
   const base = new Map([[conn, conn.className], [status, status.className]]);
   const say = (el, cls, html) => { el.className = base.get(el) + (cls ? ` ${cls}` : ''); el.innerHTML = html; };
   let busy = false;
+  let shut = false;       // plugged in, but the last click could not open it
   let done = false;       // the last exit landed: the line on top says so until the next click
   let last = '';          // the last outcome, for the feedback tag and event
   let picker = '';        // this click's device list, when one was shown
@@ -115,7 +117,8 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
   }
 
   function paint(present) {
-    if (present) say(conn, 'ok', `<p class="msg">${WORDS.ready}</p>`);
+    if (present && shut) say(conn, '', `<p class="msg">${WORDS.shut}</p>`);
+    else if (present) say(conn, 'ok', `<p class="msg">${WORDS.ready}</p>`);
     else say(conn, '', `<p class="msg">${WORDS.plug(T.short)}</p>${listShown ? '' : T.hintHtml()}`);
   }
   async function refresh() {
@@ -128,6 +131,7 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
   function failed(err, { box = true } = {}) {
     const reason = T.reason(err);
     last = `fail: ${reason}`;
+    shut = reason === 'open_failed';
     const html = T.failHtml(err) ?? '';
     say(status, helpCard(html) || 'err', html);
     if (box) openFeedback(true);
@@ -189,6 +193,7 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
       if (!T.countsExit) track('exit_test_mode_success', picker ? { picker } : {});
       last = 'done';
       done = true;
+      shut = false;
       say(conn, 'ok', `<p class="msg">${WORDS.done}</p>`);
       say(status, '', '');
     } finally {
@@ -229,7 +234,7 @@ export function mount(root, transport, { nav = globalThis.navigator } = {}) {
   }
 
   wireFeedback();
-  T.watch(refresh);
+  T.watch(() => { shut = false; refresh(); });
   track('exit_test_mode_shown', {});
   refresh();
   return run;
