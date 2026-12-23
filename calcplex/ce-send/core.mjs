@@ -1276,7 +1276,8 @@ export function spaceListChange({ refusedBy, calc, rows }) {
  * Whether a card's game is on the calculator, kept in step with the listing.
  * `rowsNow()` is the listing to check, or null when there is none (no
  * calculator, or Delete off); `check(rows)` resolves whether the game is in
- * `rows`; `repaint()` runs when a new answer changes what the card shows.
+ * `rows`, or 'half' when only some of it is; `repaint()` runs when a new
+ * answer changes what the card shows.
  * `ownedNow()` (optional) is an array the caller replaces whenever the
  * calculator may have changed in a way the listing does not show (a failed
  * send): a new one is checked again like a new listing, even when the
@@ -1297,8 +1298,9 @@ export function presenceTracker({ rowsNow, ownedNow = () => null, check, repaint
       here = false;
       if (rows) {
         new Promise(resolve => resolve(check(rows))).then(answer => {
-          if (mine !== round || !!answer === here) return;
-          here = !!answer;
+          const now = answer === 'half' ? answer : !!answer;
+          if (mine !== round || now === here) return;
+          here = now;
           repaint();
         }, () => { /* no answer: the card keeps Send */ });
       }

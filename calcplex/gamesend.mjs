@@ -784,12 +784,17 @@ export function gamesOnCalculator(games, rows = [], { memory = 'any' } = {}) {
 /**
  * With no I/O: whether the download `file` on the build's list `games` is on
  * the calculator, by gamesOnCalculator's rule (planDelete's, precomputed),
- * in any memory. null when the list has no such download, or there is no
- * list: the page can then ask the download itself.
+ * in any memory. 'half' when only some of it is: the game's `need` lists
+ * groups of its variables' names, and it cannot do without one of each. null
+ * when the list has no such download, or there is no list: the page can then
+ * ask the download itself.
  */
 export function listedOnCalculator(games, file, rows) {
   const game = (games ?? []).find(g => g.file === file);
-  return game ? gamesOnCalculator([game], rows).length > 0 : null;
+  if (!game) return null;
+  if (!gamesOnCalculator([game], rows).length) return false;
+  const here = name => game.vars.some(([n, type]) => n === name && rows.some(r => r.name === n && r.type === type));
+  return (game.need ?? []).every(group => group.some(here)) || 'half';
 }
 
 /**

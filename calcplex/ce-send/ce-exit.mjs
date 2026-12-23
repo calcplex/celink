@@ -78,7 +78,6 @@ export function reasonOf(err) {
 export const WORDS = {
   open: "Couldn't open the CE. Close anything else using it (TI Connect CE or another tab), unplug it, plug it back in, then try again.",
   link: 'The CE stopped answering. Unplug it, plug it back in, then try again.',
-  elsewhere: 'Use a different computer.',
   browser: 'This tool needs <strong>Chrome</strong> or <strong>Edge</strong> on a computer. This browser can\'t connect to a CE.',
   mobile: 'Exiting test mode needs a <strong>computer</strong> (Windows, Mac, or Chromebook) running <strong>Chrome</strong> or <strong>Edge</strong>. Phones and tablets can\'t connect to the calculator.',
 };
@@ -97,7 +96,7 @@ export function transport({ usb, nav = globalThis.navigator } = {}) {
   const realUsb = () => (usb !== undefined ? usb : nav?.usb);
   const win = () => isWindows(nav ?? {});
   const cros = () => isChromeOS(nav ?? {});
-  const ctx = () => ({ where: 'game', page: 'exit', win: win(), cros: cros(), installerTab: false, setup: {} });
+  const ctx = () => ({ where: 'game', win: win(), cros: cros(), installerTab: false, setup: {} });
   let device = null;
 
   return {
@@ -151,19 +150,11 @@ export function transport({ usb, nav = globalThis.navigator } = {}) {
     isCancel: err => reasonOf(err) === 'no_device',
     isWrong: err => reasonOf(err) === 'evo',
     /**
-     * The CE pages' fix for a failed connect, or the CE's own line. A
-     * Chromebook that refused the open twice gets the CE pages' first two
-     * sentences (it blocks USB devices); their next step offers a game's
-     * file, so here the next step is another computer.
+     * The CE pages' fix for a failed connect, or the CE's own line.
      */
     failHtml(err) {
-      SC.noteFail(err, { cros: cros() });
-      const c = ctx();
-      if (SC.failKind(err, c) === 'chromeos_blocked') {
-        const cause = /<p>([\s\S]*?)<\/p>/.exec(SC.failPanel(err, c) ?? '');
-        return cause ? `${cause[1]} ${WORDS.elsewhere}` : WORDS.open;
-      }
-      const fix = SC.failPanel(err, c);
+      SC.noteFail(err);
+      const fix = SC.failPanel(err, ctx());
       if (fix) return fix;
       switch (reasonOf(err)) {
         case 'no_device': return null;

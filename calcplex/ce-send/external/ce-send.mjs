@@ -15,7 +15,8 @@
 //                  math page
 // When the build switches Delete on, a game the connected calculator already
 // has Delete as its main button on the hub and its own page, with Send
-// again first under the arrow. The math page does the same, by name and type
+// again first under the arrow. One with files it cannot do without missing
+// keeps Send, with Delete under the arrow. The math page does the same, by name and type
 // as the games do; its list of served versions only decides whether it has
 // Delete.
 // Before a calculator is connected, the arrow also offers Delete from
@@ -272,20 +273,22 @@ const ramNow = () => capped(loadRam(), 5000).catch(() => ({}));
 const partsNow = () => capped(loadParts(), 5000).catch(() => ({}));
 
 // Whether a download's game is on the calculator, by planDelete's
-// name-and-type rule: from the build's games list, which has every hub card;
+// name-and-type rule: true, false, or 'half' when files the game cannot do
+// without are missing. From the build's games list, which has every hub card;
 // on a game page (`fetchGame`) from the download itself when the list has no
-// entry or did not load. The hub never fetches every download for this.
+// entry or did not load, which never says 'half'. The hub never fetches every
+// download for this.
 async function gameOnCalculator(file, label, rows, { fetchGame = true } = {}) {
   const games = await loadGames().catch(() => null);
   const listed = listedOnCalculator(games, file, rows);
-  if (listed !== null || !fetchGame) return !!listed;
+  if (listed !== null || !fetchGame) return listed ?? false;
   return planDelete(collectEntries(await bundle(file, label)), rows, { keep: KEEP }).remove.length > 0;
 }
 
 // A card's main button follows the listing: the function this returns says
-// whether the card's game is there, checked again whenever the listing changes
-// (connect, a send, a delete), and `repaint` runs when a new answer arrives.
-// A failed send checks again too (`owned` changes), even when the listing
+// whether the card's game is there (gameOnCalculator's answer), checked again
+// whenever the listing changes (connect, a send, a delete), and `repaint` runs
+// when a new answer arrives. A failed send checks again too (`owned` changes), even when the listing
 // after it could not be taken.
 // Until then, and with Delete off, the card offers Send (core's presenceTracker).
 function presence(file, label, repaint, { fetchGame }) {
@@ -309,7 +312,7 @@ const lostText = () => (programWords() ? LOST_TEXT_MATH : LOST_TEXT);
 // tab in sessionStorage.
 const stalls = stallLog(() => window.sessionStorage);
 // Connect v2: a failed connect's fix in the card (sendconnect.mjs), or null for the usual words.
-const fixHtml = (err, where, file = '', label = '') => SC.failPanel(err, { where, page, win: WIN, cros: CROS, installerTab: wentToInstaller, file, href: file ? fileHref(file) : '', label, dl: file ? failDownload(file, err) : '', setup: SETUP });
+const fixHtml = (err, where, file = '') => SC.failPanel(err, { where, win: WIN, cros: CROS, installerTab: wentToInstaller, dl: file ? failDownload(file, err) : '', setup: SETUP });
 const OUTCOME_TEXT = {
   no_device: "No calculator was picked. Make sure it's plugged in and turned on, then try again. Not in the list? Try a different USB cable; charge-only cables won't work.",
   open_failed: "Couldn't connect. Close anything else using the calculator (like TI Connect CE or another tab), unplug it and plug it back in, then try again.",
@@ -325,7 +328,7 @@ const WINDOWS_TEXT = {
 };
 const WINDOWS_SECURITY_TEXT = "Windows won't let the page use the calculator yet. Update TI Connect CE to the latest version from TI, then unplug the calculator, plug it back in and try again.";
 const CHROMEOS_TEXT = {
-  open_failed: "Couldn't connect. Close any other tab using the calculator, unplug it and plug it back in, then try again. Some school Chromebooks don't let websites use USB devices, so if it keeps failing, try a Windows or Mac computer.",
+  open_failed: "Couldn't connect. Close any other tab using the calculator, unplug it and plug it back in, then try again. Still stuck? Try a Windows or Mac computer.",
 };
 
 // This page's sentences by reason, the platform's own first. A function of
@@ -434,7 +437,7 @@ async function connect(say, { quiet = false } = {}) {
     if (!quiet) lastConnectFail = err;
     // The picked device, when there was one: a calculator that is not a CE
     // reports its USB product id.
-    if (!quiet) trackConnectFail(err, { page, ...SC.noteFail(err, { cros: CROS }) }, l?.device);
+    if (!quiet) trackConnectFail(err, { page, ...SC.noteFail(err) }, l?.device);
     throw err;
   }
   link = l;
@@ -750,10 +753,10 @@ async function run({ file, label, say, show }) {
     const refusedBy = calc;
     const games = memory ? await loadGames().catch(() => null) : null;
     // Words that ask for another send get the button beside them, and so does
-    // every message on a game the calculator has: its main button is Delete.
+    // every message on a game the calculator has all of: its main button is Delete.
     const again = asksSendAgain(err)
-      || (deleteOn() && link && calc ? await gameOnCalculator(file, label, calc.rows, { fetchGame: page === 'game' }).catch(() => false) : false);
-    const text = fixHtml(err, page === 'game' ? 'game' : 'card', file, label) ?? `<p>${errorHtml(err)}${again ? ` ${SEND_AGAIN_HTML}` : ''}</p>${failDownload(file, err)}`;
+      || (deleteOn() && link && calc ? await gameOnCalculator(file, label, calc.rows, { fetchGame: page === 'game' }).catch(() => false) : false) === true;
+    const text = fixHtml(err, page === 'game' ? 'game' : 'card', file) ?? `<p>${errorHtml(err)}${again ? ` ${SEND_AGAIN_HTML}` : ''}</p>${failDownload(file, err)}`;
     if (games) {
       const list = spaceList({ memory, lastReason: failReason(err), sending: file, sendingLabel: label, games, calc: refusedBy, say, show });
       list.wire(show(text + list.html, 'bad'));
@@ -1236,7 +1239,8 @@ function mountRate(after, { file, label, demo = false }) {
 // sees. It says what to do, then turns green or amber with the OS and
 // jailbreak state, and shows progress and the outcome. Its button connects,
 // then sends; with Delete on, a game already on the calculator gets the hub
-// card's split instead: Delete, and Send again under the arrow.
+// card's split instead: Delete, and Send again under the arrow, or Send, and
+// Delete under the arrow, when only some of the game is there.
 function mountGame() {
   const a = [...document.querySelectorAll('.entry-content a[href^="/downloads/ce/"], main a[href^="/downloads/ce/"]')]
     .find(el => /\.(8xg|8xp|zip)$/i.test(decodedHref(el)));
@@ -1293,7 +1297,7 @@ function mountGame() {
       return;
     }
     clearResult();
-    await connectFromClick(say, err => show(fixHtml(err, 'game', file, label) ?? `<p>${errorHtml(err)}</p>${failDownload(file, err)}`, 'bad'));
+    await connectFromClick(say, err => show(fixHtml(err, 'game', file) ?? `<p>${errorHtml(err)}</p>${failDownload(file, err)}`, 'bad'));
     say('');
     connectFailed = outcome === 'bad';
   };
@@ -1335,9 +1339,12 @@ function mountGame() {
   const rate = mountRate(card, { file, label, demo: DEMO_RATE });
   const paint = () => {
     const connected = !!(link && calc);
-    const onCalc = connected && here();
-    const stuck = onCalc && floor();
+    const there = connected && here();
     const under = connected && never();
+    // Sending the rest helps only where the game can start.
+    const half = there === 'half' && !under;
+    const onCalc = !!there && !half;
+    const stuck = onCalc && floor();
     const refused = !onCalc && under;
     // No stars for a game the card says can never start here.
     rate(onCalc && !stuck);
@@ -1345,13 +1352,13 @@ function mountGame() {
     // place; with the game on the calculator, once a Send asks for it (earlySend).
     const gateGame = FIRST && !!DOWNLOAD_FIRST[file];
     const shownOn = onCalc && !(gateGame && earlySend);
-    const gated = gateGame && !shownOn && !wasDownloaded(file);
+    const gated = gateGame && !(there && !earlySend) && !wasDownloaded(file);
     msg.innerHTML = gated ? GATE_TEXT(label) : connected || connecting
       ? ownKeys(statusHtml(shownOn ? `${esc(label)} is already on your calculator.` : refused ? '' : 'Click Send to calculator to install it.', (stuck || refused) && (floorText || true)))
       : parked && parkedFor === 'page' ? IN_OTHER_TAB : gateGame ? GATE_DONE : 'Plug in your TI-84 Plus CE, turn it on, and click Connect to send this game.';
     const kind = statusKind();
     card.className = 'ce-conn is-leaf' + (kind ? ' ' + kind : outcome === 'bad' ? ' bad' : '');
-    const want = gated ? 'gate' : !connected ? 'connect' : shownOn ? 'delete' : 'send';
+    const want = gated ? 'gate' : !connected ? 'connect' : shownOn ? 'delete' : half ? 'half' : 'send';
     old.style.display = under ? 'none' : '';
     if (want !== mode || under !== withheld) {
       mode = want;
@@ -1361,7 +1368,7 @@ function mountGame() {
       // one in these words).
       if (mode === 'gate') {
         actions.innerHTML = `<a class="ce-conn-go ce-gate-go" href="${href}"${downloadLinkAttrs()}>Download ${esc(label)}</a>`;
-      } else if (mode === 'delete' || FIRST) {
+      } else if (mode === 'delete' || mode === 'half' || FIRST) {
         actions.innerHTML = `<div class="ce-split ce-leaf-split${mode === 'delete' ? ' is-delete' : ''}">${splitHtml(mode, { href: under ? '' : href, label, dl: FIRST ? firstLabel(file) : '', remove: deleteOn() })}</div>`;
         wireSplit(actions.firstElementChild, mode, { send: mode === 'connect' ? go : send, remove, removeFirst: removeHere });
       } else {
@@ -1475,19 +1482,22 @@ function watchMenus() {
 
 // A split button's halves: the main one is what the student can do now, the
 // arrow offers the rest. 'download' (no calculator yet), 'send', or 'delete'
-// (the game is on the calculator: Send again comes first under the arrow).
-// `remove`: before a calculator is connected ('connect', 'download'), Delete
-// from calculator comes last under the arrow (removeFirst). No `href`: no
-// download under the arrow, and no arrow with nothing under it.
-function splitHtml(mode, { href, label, dl = '', remove = false }) {
+// (the game is on the calculator: Send again comes first under the arrow), or
+// 'half' (only some of it is: Send, as for a game that is not there).
+// `remove`: before a calculator is connected ('connect', 'download') and for
+// 'half', Delete from calculator comes last under the arrow (removeFirst). No
+// `href`: no download under the arrow, and no arrow with nothing under it.
+function splitHtml(mode, { href, label, dl = '', remove = false, sendLabel = 'Send to calculator' }) {
   const button = 'wp-block-button__link no-border-radius';
   const download = href ? `<a role="menuitem" href="${href}"${downloadLinkAttrs()}>${esc(dl || 'Download file')}</a>` : '';
   const removeItem = remove ? '<button type="button" role="menuitem" class="ce-split-remove">Delete from calculator</button>' : '';
+  const sendMain = `<button type="button" class="${button} ce-split-main">${esc(sendLabel)}</button>`;
   const [main, items] = {
     connect: [`<button type="button" class="${button} ce-split-main">Connect your calculator</button>`, download + removeItem],
     download: [`<a class="${button} ce-split-main" href="${href}"${downloadLinkAttrs()}>Download</a>`,
       '<button type="button" role="menuitem" class="ce-split-send">Send to calculator</button>' + removeItem],
-    send: [`<button type="button" class="${button} ce-split-main">Send to calculator</button>`, download],
+    send: [sendMain, download],
+    half: [sendMain, download + removeItem],
     delete: [`<button type="button" class="${button} ce-split-main ce-danger" aria-label="Delete ${esc(label)} from calculator">Delete</button>`,
       `<button type="button" role="menuitem" class="ce-split-send">${esc(SEND_AGAIN.text)}</button>${download}`],
   }[mode];
@@ -1568,8 +1578,8 @@ function mountPanel(before, where) {
 }
 
 // The main half is what the student can do now: Download until a calculator
-// is connected, then Send, or Delete when the game is already on it (Delete
-// on). The arrow offers the rest.
+// is connected, then Send, or Delete when all the game needs is already on it
+// (Delete on). The arrow offers the rest.
 function mountSplit(card, a) {
   const file = decodedHref(a);
   const label = (card.querySelector(SETUP.ceTitle || 'h2')?.textContent || '').trim() || (page === 'math' ? 'This program' : 'This game');
@@ -1622,8 +1632,10 @@ function mountSplit(card, a) {
   let withheld = false;
   const paint = () => {
     if (swap) return paintSwap();
-    const want = !(link && calc) ? 'download' : here() ? 'delete' : 'send';
-    const under = want !== 'download' && never();
+    const there = link && calc && here();
+    const under = !!(link && calc) && never();
+    // Sending the rest helps only where the game can start.
+    const want = !(link && calc) ? 'download' : !there ? 'send' : there === 'half' && !under ? 'half' : 'delete';
     rate(want === 'delete');
     if (want !== mode || under !== withheld) {
       mode = want;
@@ -1639,15 +1651,19 @@ function mountSplit(card, a) {
   // then Send to calculator in the same button style, a download link under it.
   const paintSwap = () => {
     // The game is on the calculator (Delete on): the arrow card's own Delete
-    // split, Send again under its arrow.
-    if (link && calc && here()) {
-      if (mode !== 'delete') {
-        mode = 'delete';
+    // split, Send again under its arrow, or its Send split with Delete under
+    // the arrow when only some of the game is there.
+    const there = link && calc && here();
+    if (there) {
+      const on = there === 'half' && !never() ? 'half' : 'delete';
+      if (mode !== on) {
+        mode = on;
         old.style.display = 'none';
         split.hidden = false;
-        split.classList.add('ce-split', 'is-delete');
-        split.innerHTML = splitHtml(mode, { label });
-        wireSplit(split, mode, { send, remove });
+        split.classList.add('ce-split');
+        split.classList.toggle('is-delete', on === 'delete');
+        split.innerHTML = splitHtml(mode, { label, remove: true, sendLabel: SETUP.ceSendLabel });
+        wireSplit(split, mode, { send, remove, removeFirst: removeHere });
       }
       split.querySelectorAll('button').forEach(b => { b.disabled = busy || connecting; });
       return;

@@ -12,9 +12,8 @@
 //     or closed list leads with installing TI Connect CE, whose driver puts
 //     the calculator in the list; an open refused for security with updating
 //     it; a calculator another program holds says so first; a Chromebook that
-//     refused the open twice is told once that it blocks USB devices and is
-//     offered the file; a TI-84 Evo picked on a game page that has an Evo
-//     version links that version.
+//     refused the open says how to try again; a TI-84 Evo picked on a game
+//     page that has an Evo version links that version.
 // On localhost, ?usb=empty, claim, security or evo makes the device list
 // behave that way (previewUsb), so each panel can be seen without a calculator.
 import { CELink, EVO_PRODUCT_ID, TI_VENDOR_ID } from '../../celink.mjs';
@@ -57,12 +56,10 @@ const WORDS = {
         () => 'Unplug the calculator, then plug it back in.',
       ],
     },
-    chromeosBlocked: {
-      lead: 'This Chromebook blocks websites from using USB devices.',
-      why: 'This is often a school setting.',
-      file: 'Download the file, then send it from a Windows or Mac computer with TI Connect CE.',
-      list: what => `Download a ${what} below, then send it from a Windows or Mac computer with TI Connect CE.`,
-      button: label => `Download ${label}`,
+    chromeosRefused: {
+      lead: "Couldn't connect.",
+      next: 'Close any other tab using the calculator, unplug it and plug it back in, then connect again.',
+      stuck: 'Still stuck? Try a Windows or Mac computer.',
     },
     evoTwin: name => ["That's a TI-84 Evo.", `Get the Evo version of ${name} here.`],
   },
@@ -100,12 +97,10 @@ const WORDS = {
         () => 'Unplug your calc and plug it back in.',
       ],
     },
-    chromeosBlocked: {
-      lead: "This Chromebook won't let websites use USB.",
-      why: "That's often a school setting.",
-      file: 'Download it, then send it from a Windows or Mac computer with TI Connect CE.',
-      list: what => `Hit Download! on a ${what} below, then send it from a Windows or Mac computer with TI Connect CE.`,
-      button: () => 'Download!',
+    chromeosRefused: {
+      lead: "Couldn't open your calc.",
+      next: 'Close any other tab using it, unplug it and plug it back in, then try again.',
+      stuck: 'Still stuck? Try it on a Windows or Mac computer.',
     },
     evoTwin: name => ["That's a TI-84 Evo.", `Get the Evo version of ${name} here.`],
   },
@@ -174,15 +169,10 @@ export const pickerParams = () => (clickPicker ? { picker: clickPicker } : {});
 // The errors this page load's Connect clicks failed with, so a send that
 // failed while connecting gets the same fix as the Connect button.
 const connectErrors = new WeakSet();
-let chromeosSecurity = 0;
 
-/**
- * A failed connect (not the quiet one on load): noted for failPanel, counted
- * when a Chromebook refused the open, and the extra ce_connect_fail params.
- */
-export function noteFail(err, { cros = false } = {}) {
+/** A failed connect (not the quiet one on load): noted for failPanel; returns the extra ce_connect_fail params. */
+export function noteFail(err) {
   if (err && typeof err === 'object') connectErrors.add(err);
-  if (cros && failReason(err) === 'open_failed' && openDetail(err) === 'open_security') chromeosSecurity++;
   return pickerParams();
 }
 
@@ -194,8 +184,7 @@ export function failKind(err, { win = false, cros = false, installerTab = false,
   if (reason === 'no_device') return win ? 'win_nodevice' : 'nodevice';
   if (reason === 'open_failed' && detail === 'open_security') {
     if (win) return 'win_security';
-    if (cros && chromeosSecurity >= 2) return 'chromeos_blocked';
-    return null;
+    return cros && !installerTab ? 'chromeos_refused' : null;
   }
   // After a click through to the installer in another tab, the page's own words name that tab.
   if (reason === 'open_failed' && detail === 'claim_network') return installerTab ? null : 'claimed';
@@ -212,18 +201,17 @@ const steps = list => `<ol>${list.map(s => `<li>${s(tiLink)}</li>`).join('')}</o
  * again button is .ce-connect-again), 'card' (a hub card's message, whose
  * button is the card's .ce-send-again: connect, then send), or 'panel' (the
  * hub's connect panel, whose own button sits under it and reads Connect again).
- * `dl` is the page's "Download the file instead", kept under the fix;
- * `href` is the page's own link to `file`.
+ * `dl` is the page's "Download the file instead", kept under the fix.
  */
 export function failPanel(err, ctx = {}) {
-  const { where = 'game', page = 'game', setup = {}, file = '', href = encodeURI(file), label = '', dl = '' } = ctx;
+  const { where = 'game', setup = {}, dl = '' } = ctx;
   const twin = setup.ceEvoTwin && setup.ceEvoName ? { href: setup.ceEvoTwin, name: setup.ceEvoName } : null;
   const kind = failKind(err, { ...ctx, twin: !!twin });
   if (!kind) return null;
   const w = words(setup);
   const again = where === 'game' ? `<p class="ce-fix-go"><button type="button" class="ce-connect-again">${esc(w.again)}</button></p>`
     : where === 'card' ? `<p class="ce-fix-go"><button type="button" class="ce-send-again">${esc(w.again)}</button></p>` : '';
-  const box = (body, { retry = true } = {}) => `<div class="ce-fix" data-fix="${kind}"${retry ? ' data-again' : ''}>${body}${retry ? again : ''}</div>`;
+  const box = body => `<div class="ce-fix" data-fix="${kind}" data-again>${body}${again}</div>`;
   switch (kind) {
     case 'win_nodevice': {
       const t = w.winNoDevice;
@@ -233,22 +221,14 @@ export function failPanel(err, ctx = {}) {
       const t = w.noDevice;
       return box(`<p><strong>${esc(t.lead)}</strong></p><p><strong>${esc(t.pick)}</strong></p><p>${esc(t.cable)}</p>`) + dl;
     }
-    case 'claimed': {
-      const t = w.claimed;
-      return box(`<p><strong>${esc(ctx.cros ? t.leadChromeOS : t.lead)}</strong> ${esc(t.next)}</p><p>${esc(t.stuck)}</p>`) + dl;
+    case 'claimed':
+    case 'chromeos_refused': {
+      const t = kind === 'claimed' ? w.claimed : w.chromeosRefused;
+      return box(`<p><strong>${esc((ctx.cros && t.leadChromeOS) || t.lead)}</strong> ${esc(t.next)}</p><p>${esc(t.stuck)}</p>`) + dl;
     }
     case 'win_security': {
       const t = w.winSecurity;
       return box(`<p><strong>${esc(t.lead)}</strong></p>${steps(t.steps)}`) + dl;
-    }
-    case 'chromeos_blocked': {
-      // Said instead of "try again": the file is the way on from here.
-      const t = w.chromeosBlocked;
-      const what = page === 'math' ? 'program' : 'game';
-      const go = file
-        ? `<p>${esc(t.file)}</p><p class="ce-fail-dl ce-fix-dl"><a href="${esc(href)}" data-google-vignette="false">${esc(t.button(label))}</a></p>`
-        : `<p>${esc(t.list(what))}</p>`;
-      return box(`<p><strong>${esc(t.lead)}</strong> ${esc(t.why)}</p>${go}`, { retry: false });
     }
     case 'evo_twin': {
       const [lead, get] = w.evoTwin(twin.name);

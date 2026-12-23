@@ -524,7 +524,7 @@ const EVO_OUTCOME_HTML = `<p>That's a TI-84 Evo. This jailbreak is only for the 
 // to open (`picker`, set where the picker is called). Either way the
 // Chromebook line goes with it.
 const CHROMEOS_OUTCOME_TEXT = {
-  open_failed: "Couldn't connect. Close any other tab using the calculator, unplug it and plug it back in, then press Connect calculator again. Some school Chromebooks don't let websites use USB devices, so if it keeps failing, try a Windows or Mac computer.",
+  open_failed: "Couldn't connect. Close any other tab using the calculator, unplug it and plug it back in, then press Connect calculator again. Still stuck? Try a Windows or Mac computer.",
   no_device: "No calculator was picked. Press the button again, click your calculator in the list, then Connect. Some school Chromebooks don't let websites use USB devices, so if no list opens, try a Windows or Mac computer.",
   picker: "Your browser couldn't open the list of devices. Some school Chromebooks don't let websites use USB devices, so try a Windows or Mac computer.",
 };
