@@ -849,6 +849,25 @@ export function notCEParams(reason, err, device) {
   return { ...(id && { open_detail: id }), ...(model && { evo_hw: model }) };
 }
 
+// How long a page whose tab is hidden keeps a calculator it is not using.
+export const AWAY_MS = 500;
+
+/**
+ * Opens a link, trying again for a moment while something else holds the
+ * calculator: another page lets it go soon after its tab is hidden (AWAY_MS),
+ * and a program just closed takes a moment to end.
+ */
+export async function openHeld(link, { tries = 5, wait = AWAY_MS } = {}) {
+  for (let i = 1; ; i++) {
+    try {
+      return await link.open();
+    } catch (err) {
+      if (i >= tries || openDetail(err) !== 'claim_network') throw err;
+    }
+    await new Promise(resolve => setTimeout(resolve, wait));
+  }
+}
+
 // What a Connect click says when another tab of the site is sending or
 // deleting (tabHandoff below).
 export const TAB_BUSY_TEXT = 'Your calculator is busy in another tab. Wait for it to finish there, then try again.';
@@ -961,12 +980,13 @@ export function tabHandoff({ who = 'page', holding, busy, release, park = () => 
  * tells causes apart: 0x0036 at send_rts or delete_delete is a program
  * running on the calculator. For a send with no room in the archive, how
  * short it was: `room_spare` when only the room kept beyond the files is
- * missing, else room_100 and room_300 (KB at most) or room_more.
+ * missing, else room_100 and room_300 (KB at most) or room_more. A send taken
+ * back after the refusal (sendGame's `undone`) ends in `_undone`.
  */
 export function refusedAt(err) {
   if (err?.code === 'NO_ARCHIVE_SPACE') return { at: err.spare ? 'room_spare' : `room_${[100, 300].find(kb => err.needKB <= kb) ?? 'more'}` };
   if (err?.code !== 'CALC_ERROR' || !err.op || !err.step) return {};
-  return { at: `${err.op}_${err.step}${err.readying ? `_before_${err.readying}` : ''}` };
+  return { at: `${err.op}_${err.step}${err.readying ? `_before_${err.readying}` : ''}${err.undone ? '_undone' : ''}` };
 }
 
 // The site's analytics name the OS and model parameters evo_os and evo_hw on

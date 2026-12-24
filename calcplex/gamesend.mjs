@@ -4,7 +4,7 @@
 // Sending a game to a TI-84 Plus CE: every file of it, every time, libraries
 // first, after a space check, with each variable read back. The pages own the
 // words on screen; this module owns what goes over the cable.
-import { NAMED, NO_CERT_NAME, compatibility, digest, familyCE, isCE, isEvoDevice, launchesArchived, programRunning, refusal, unnamedCE } from './core.mjs';
+import { NAMED, NO_CERT_NAME, compatibility, digest, familyCE, isCE, isEvoDevice, launchesArchived, outOfSpace, programRunning, refusal, unnamedCE } from './core.mjs';
 import { CELink } from '../celink.mjs';
 import { parseFile, TYPE } from '../tifiles.mjs';
 import { ARCHIVE_MARGIN, archiveRoom, entryBytes, sectorFit } from './archroom.mjs';
@@ -636,6 +636,9 @@ async function roomToAdd(link, entries, archive, plan) {
  *                            refusal when not even they fit, which names their archive (the
  *                            least to free) instead of the whole game's
  *   family                   the rest of the TI-84 Plus CE family is taken too (identify)
+ *   undo                     a send the calculator refuses for room part way deletes again what it
+ *                            put there under names that held nothing before (a part it added
+ *                            whole to a game already there stays)
  * Resolves { os, route, asm, sent, replaced, archived, warnings, bytes, rechecked, verify,
  * added, leftOut, addKB, defrag }: `added` the labels of the parts a send that only added parts
  * sent (otherwise []), `leftOut` those of the parts not sent (none: []), and with any,
@@ -644,9 +647,11 @@ async function roomToAdd(link, entries, archive, plan) {
  * failure part way carries `partial`, the names already on the calculator,
  * and `removed`, names deleted whose new copy never landed. A variable the
  * calculator refused for space may still be listed, empty, under its name;
- * one this send created is deleted again and named in `emptied`.
+ * one this send created is deleted again and named in `emptied`. With `undo`,
+ * the names deleted again leave `partial`, and `undone` is true once a new
+ * listing shows none of them.
  */
-export async function sendGame(openLink, files, { onProgress = null, onStep = null, onBusy = null, verify = 'full', archive = 'file', launchRam = null, parts = [], base = null, family = false } = {}) {
+export async function sendGame(openLink, files, { onProgress = null, onStep = null, onBusy = null, verify = 'full', archive = 'file', launchRam = null, parts = [], base = null, family = false, undo = false } = {}) {
   const todo = collectEntries(files);
   const link = readyEach(openLink);
   const calc = await identify(link, { family });
@@ -701,6 +706,11 @@ export async function sendGame(openLink, files, { onProgress = null, onStep = nu
     if (sending && err?.code === 'CALC_ERROR') {
       const gone = await dropEmpty(link, sending, plan.rows);
       if (gone) err.emptied = [gone];
+      if (undo && outOfSpace(err)) {
+        // A part added whole to a game that was there works without the next one.
+        const whole = new Set((missing ?? []).filter(part => part.names.every(n => sent.includes(n))).flatMap(part => part.names));
+        await takeBack(link, plan.steps.slice(0, sent.length + 1).filter(s => !whole.has(s.entry.name)), err);
+      }
     }
     throw err;
   }
@@ -874,6 +884,25 @@ async function dropEmpty(link, step, rowsBefore = []) {
   } catch {
     return null;
   }
+}
+
+// After a refusal for room: of `steps` (what landed, then the one refused),
+// those that replaced nothing are deleted, the last first, so a cable pulled
+// here leaves what one pulled earlier in the send would. Never throws: the
+// refusal is what the page reports.
+async function takeBack(link, steps, err) {
+  const fresh = steps.filter(s => !s.remove.length).map(s => s.entry);
+  const landed = fresh.filter(e => err.partial.includes(e.name));
+  if (!landed.length) return;
+  try {
+    for (const e of landed.reverse()) {
+      await link.delete(e.name, e.type).catch(refused => { if (refused?.code !== 'CALC_ERROR') throw refused; });
+    }
+    const rows = await link.list();
+    const left = fresh.filter(e => rows.some(r => sameVar(r, e))).map(e => e.name);
+    err.partial = err.partial.filter(name => left.includes(name) || !fresh.some(e => e.name === name));
+    err.undone = !left.length;
+  } catch { /* the link is gone: `partial` stays as it was */ }
 }
 
 async function readBack(link, e) {

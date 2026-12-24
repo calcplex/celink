@@ -28,7 +28,7 @@ import {
   INEQUALZ_URL, LEAVE_SHELL_KEY, OFFICIAL, PREVIEW_HOST, ROUTES, RUNNING_TEXT, TICONNECT_URL, archiveMode, calcParams, compatibility, esc,
   fetchOfficial, identifyOfficial, inequalzStatus, installerFailReason, installerReturn, isChromeOS, isWindows, keyHelpHtml, keyNames, linkDead, modelLabel, mountKeyHelp,
   needsAsm, officialFiles, openDetail, parseFlashApp, parseVariable, programRunning, refusal, refusalText, refusedAt, resumable, startHint,
-  stepTracker, tabHandoff, track, trackConnectFail, trackWith, unknownRefusal, unreadModel, TAB_BUSY_TEXT,
+  stepTracker, openHeld, AWAY_MS, tabHandoff, track, trackConnectFail, trackWith, unknownRefusal, unreadModel, TAB_BUSY_TEXT,
 } from './core.mjs';
 import { CELinkError, EVO_PRODUCT_ID as EVO_ID } from '../celink.mjs';
 
@@ -669,6 +669,7 @@ async function work(fn) {
     root().querySelectorAll('.cec-walk').forEach(w => w._sync?.());
     state.afterWork?.();
     handoff.held(holds());
+    if (document.hidden) setTimeout(rest, AWAY_MS);
   }
 }
 
@@ -1295,6 +1296,36 @@ const handoff = tabHandoff({
     lost('Another tab is using the calculator now. Close that tab.');
   },
 });
+// Once the jailbreak is in, a hidden tab closes its links (`resting`), so
+// another site's page can send games to the calculator. They open again when
+// the student comes back; one that can't is as good as unplugged.
+let resting = [];
+function rest() {
+  let working = state.busy;
+  if (!document.hidden || state.step < 3 || working || resting.length || !holds()) return;
+  resting = [transport.poisoned ? null : transport.link, playLink].filter(Boolean);
+  resting.forEach(l => l.close().catch(() => {}));
+  handoff.held(false);
+}
+function wake() {
+  if (document.hidden || state.busy || !resting.length) return;
+  const mine = l => (l === playLink || (l === transport.link && !transport.poisoned));
+  const links = resting.filter(mine);
+  resting = [];
+  if (!links.length) return;
+  const error = $('#cec-error');
+  const shown = !!error && !error.hidden; // work() hides it
+  work(async () => {
+    if (shown) error.hidden = false;
+    for (const l of links) {
+      await openHeld(l).catch(() => {
+        if (l === playLink) playLink = null;
+        else transport.poisoned = true;
+      });
+    }
+    syncPlayPicks();
+  });
+}
 // The link was dropped under the student: on Connect the button asks again;
 // on the steps after it, the band's connect again does; once the install is
 // in, the Send buttons pick the calculator themselves.
@@ -2469,6 +2500,7 @@ function boot() {
     }
     handoff.held(holds());
   });
+  document.addEventListener('visibilitychange', () => (document.hidden ? setTimeout(rest, AWAY_MS) : wake()));
   if (APP) { appFirstScreen(viewConnect); return; }
   viewConnect();
 }

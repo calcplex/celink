@@ -221,6 +221,22 @@ test('a game sent again: its archived old copy goes before the first file and ma
   assert.equal(steps.indexOf(`delete ${lib}`) + 1, steps.indexOf(`send ${lib}`));
 });
 
+test('undo: a send refused for room part way takes back what it put there, never what was there before', async () => {
+  const held = sim => [...sim.vars.values()].map(v => `${v.type}:${v.name}`).sort();
+  for (const there of [[], ['LibLoad', 'GRAPHX', 'FONTLIBC', 'KEYPADC', 'FILEIOC']]) {
+    const { sim, link } = await open({ vars: [...there.map(name => onCalc(entry(PUZZLE, name))), onCalc(program('OTHER', 900))], emptyOnFull: true });
+    sim.archiveFree = 20000; // the libraries fit, PUZZLE does not
+    const info = link.info.bind(link);
+    link.info = async () => ({ ...(await info()), archiveFree: 600000 });
+    const before = held(sim);
+    const err = await sendGame(link, [PUZZLE], { archive: 'programs', undo: true }).then(() => null, e => e);
+    assert.equal(err.calcError, 0x000C);
+    assert.deepEqual(held(sim), before);
+    assert.deepEqual([err.partial, err.removed], [there, []]);
+    assert.equal(err.undone, there.length ? undefined : true, 'with every library there already, nothing had to go');
+  }
+});
+
 test('onceQuit: a send refused while a program runs is asked again until it is quit', async () => {
   const { sim, link } = await open();
   sim.running = true;

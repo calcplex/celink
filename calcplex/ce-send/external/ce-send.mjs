@@ -49,7 +49,7 @@ import {
   jbPromptChoice, keyHelpHtml, mountKeyHelp, outOfSpace, presenceTracker, refusedAt, isChromeOS, isWindows, linkDead, pageErrorText, refusal, spaceListChange,
   startHelpAnswer, startHelpChoices, startHelpShown, startHint, prgmHint, startReporter, track, trackConnectFail, withKeyHelp, findHelpAnswer, findHelpShown,
   rateParams, ratedNote, ratedStars, rememberRating, rememberSend, sentAgo, evoAddress, evoHtml, evoText, isEvoDevice,
-  openDetail, tabHandoff, TAB_BUSY_TEXT, joinLabels, partsOf, baseOf, needsAsm, sendOutcome, stallLog, stallText, stallDetail, modal,
+  openDetail, openHeld, AWAY_MS, tabHandoff, TAB_BUSY_TEXT, joinLabels, partsOf, baseOf, needsAsm, sendOutcome, stallLog, stallText, stallDetail, modal,
   familyPage, keyNames, trackModel,
 } from '../core.mjs';
 import { CELink } from '../../../celink.mjs';
@@ -388,9 +388,78 @@ const handoff = tabHandoff({
   },
 });
 const changed = () => {
-  handoff.held(!!link);
+  handoff.held(!!link && !asleep());
+  if (document.hidden) setTimeout(rest, AWAY_MS);
   listeners.forEach(f => f());
 };
+
+// While this tab is hidden and no job runs, nobody is using the calculator
+// here, so its link is closed (`resting`) and another site's page or TI
+// Connect CE can open it. The page keeps what it shows, and opens the link
+// again when the student comes back.
+let resting = null, closing = null, waking = null;
+const asleep = () => !!link && resting === link;
+// A connect on our own to try when the student comes back: the tab was hidden,
+// or something else had the calculator.
+let comeBack = false;
+function rest({ leaving = false } = {}) {
+  if (!link || asleep() || busy || connecting || !(leaving || document.hidden)) return;
+  resting = link;
+  closing = link.close().catch(() => {});
+  handoff.held(false);
+}
+
+// Opens the resting link again. What is on the calculator may have changed
+// meanwhile, so it is read again, into the same `calc`. One that is running a
+// game does not answer: the link is kept, with what the page knew.
+const wake = () => (waking ??= reopen(resting).finally(() => { waking = null; }));
+async function reopen(l) {
+  let silent = null;
+  try {
+    await capped(closing, 1000).catch(() => {}); // a page kept for Back may never hear that it closed
+    await openHeld(l);
+    const now = await inspect(l, { family: FAMILY }).catch(async err => {
+      if (link !== l || (err?.code !== 'TIMEOUT' && err?.code !== 'CALC_ERROR')) throw err;
+      silent = stalls.note(err);
+      if (!l.opened) await l.open();
+    });
+    if (link !== l) throw refusal('CANCELLED', 'Another tab took the calculator.');
+    if (now) Object.assign(calc, now, { owned: keepOwned(calc.owned, now.rows) });
+    resting = null;
+    track('ce_link_back', { page, outcome: 'back', ...(silent && { reason: failReason(silent) }) });
+  } catch (err) {
+    resting = null;
+    await l.close().catch(() => {});
+    if (link !== l) return;
+    link = null;
+    calc = null;
+    const detail = openDetail(err);
+    comeBack = detail === 'claim_network';
+    track('ce_link_back', { page, outcome: 'lost', reason: failReason(err), ...(detail && { open_detail: detail }) });
+  }
+}
+
+async function back() {
+  if (document.hidden || busy || connecting) return;
+  if (asleep()) {
+    connecting = true;
+    changed();
+    await wake();
+    connecting = false;
+    changed();
+    await announceContents({ fresh: false });
+  } else if (comeBack) {
+    comeBack = false;
+    await refreshPresent();
+  }
+}
+// A moment later, so a click that brought the window forward lands first.
+const cameBack = () => setTimeout(back, 300);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) setTimeout(rest, AWAY_MS);
+  else cameBack();
+});
+window.addEventListener('focus', cameBack);
 
 async function refreshPresent() {
   if (HELD_BACK) return;
@@ -399,6 +468,11 @@ async function refreshPresent() {
     present = (await CELink.granted()).some(d => !isEvoDevice(d));
   } catch {
     present = false;
+  }
+  if (document.hidden) {
+    comeBack = true;
+    changed();
+    return;
   }
   // Never while another tab of this site holds it: that tab keeps it.
   const free = () => present && !link && !busy && !connecting && !parked;
@@ -413,6 +487,7 @@ async function refreshPresent() {
 
 // `quiet` is the automatic connect on load: no ce_connect_fail event.
 async function connect(say, { quiet = false } = {}) {
+  if (asleep()) await wake();
   if (link) return calc;
   if (!quiet) {
     parked = false;
@@ -426,7 +501,7 @@ async function connect(say, { quiet = false } = {}) {
     // another tab holds is one this site was allowed, so no picker shows.
     if (!quiet && (await handoff.claim()) === 'busy') throw refusal('TAB_BUSY', TAB_BUSY_TEXT);
     say('Connecting to your calculator…');
-    await l.open();
+    await openHeld(l);
     calc = await inspect(l, { family: FAMILY });
     // Another tab's Connect click came while this one connected on its own.
     if (quiet && parked) throw refusal('CANCELLED', 'Another tab took the calculator.');
@@ -434,6 +509,7 @@ async function connect(say, { quiet = false } = {}) {
     if (l) await l.close().catch(() => {});
     calc = null;
     stalls.note(err, { connecting: true });
+    comeBack = openDetail(err) === 'claim_network';
     if (err && typeof err === 'object') connectFails.add(err);
     if (!quiet) lastConnectFail = err;
     // The picked device, when there was one: a calculator that is not a CE
@@ -517,6 +593,7 @@ if (navigator.usb?.addEventListener) {
   });
 }
 window.addEventListener('pagehide', () => {
+  rest({ leaving: true });
   if (link) link.close().catch(() => {});
   handoff.held(false);
 });
@@ -725,6 +802,7 @@ async function run({ file, label, say, show }) {
         // The calculator shows "Defragmenting..." meanwhile; the next progress replaces this.
         onBusy: () => say(DEFRAG_TEXT, pct),
         family: FAMILY,
+        undo: true,
       }), { waiting: () => {
         waited = true;
         say(quitText(`send ${label}`));
@@ -825,7 +903,8 @@ async function refreshRows() {
   } catch (err) {
     // A silent listing here shows nothing, but the next connect's words count it.
     stalls.note(err);
-    if (linkDead(err)) await drop();
+    // NOT_OPEN: the link closed inside a send that threw something else.
+    if (linkDead(err) || err?.code === 'NOT_OPEN') await drop();
     return;
   }
   await announceContents();
@@ -1083,7 +1162,9 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
   // The files the game writes while it runs (high scores, settings), from the
   // games list; without the list, the game's own files only.
   const saves = (await capped(loadGames(), 5000).catch(() => null))?.find(g => g.file === file)?.saves ?? [];
-  if (await askDelete(label) !== 'delete' || busy) return;
+  if (await askDelete(label) !== 'delete') return;
+  if (asleep()) await wake();
+  if (busy) return;
   if (space && calc && calc !== space.calc) return;
   // After a delete from the out-of-space list: how much room the refused game
   // is still short, with the rest of the list, or a button that sends it, named
