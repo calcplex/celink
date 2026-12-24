@@ -49,7 +49,7 @@ import {
   jbPromptChoice, keyHelpHtml, mountKeyHelp, outOfSpace, presenceTracker, refusedAt, isChromeOS, isWindows, linkDead, pageErrorText, refusal, spaceListChange,
   startHelpAnswer, startHelpChoices, startHelpShown, startHint, prgmHint, startReporter, track, trackConnectFail, withKeyHelp, findHelpAnswer, findHelpShown,
   rateParams, ratedNote, ratedStars, rememberRating, rememberSend, sentAgo, evoAddress, evoHtml, evoText, isEvoDevice,
-  openDetail, openHeld, tabLink, TAB_BUSY_TEXT, joinLabels, partsOf, baseOf, needsAsm, sendOutcome, stallLog, stallText, stallDetail, modal,
+  openDetail, openHeld, tabLink, IN_OTHER_TAB, TAB_BUSY_TEXT, joinLabels, partsOf, baseOf, needsAsm, sendOutcome, stallLog, stallText, stallDetail, modal,
   familyPage, keyNames, trackModel,
 } from './core.mjs';
 import { CELink } from '../../celink.mjs';
@@ -620,7 +620,6 @@ function verdict(c, where, floor = false) {
   }
 }
 
-const IN_OTHER_TAB = 'Your calculator is connected in another tab. Click Connect to use it here.';
 function statusHtml(where, floor = false) {
   if (link && calc) return verdict(calc, where, floor);
   if (connecting) return 'Connecting to your calculator…';
