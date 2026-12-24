@@ -218,7 +218,8 @@ export const JB_MARKER_TEXT = 'CalcPlex: AsmHook2 was turned on. A RAM reset del
 const isMarker = r => r.name === JB_MARKER.name && r.type === JB_MARKER.type && !r.archived;
 // An app's listed name with any padding after it removed: a name shorter
 // than 8 characters, padded, would otherwise hide the app.
-const listedName = (j, r) => (j.types.includes(TYPE.FLASH_APP) ? String(r.name).replace(/[\s\0]+$/, '') : r.name);
+const appName = r => String(r.name).replace(/[\s\0]+$/, '');
+const listedName = (j, r) => (j.types.includes(TYPE.FLASH_APP) ? appName(r) : r.name);
 const matches = (j, r) => listedName(j, r) === j.name && j.types.includes(r.type) && (j.size == null || r.size === j.size);
 // TI's Python app, by name and type only: its size changes with its version.
 const PYTHON_APP = { name: 'Python', types: [TYPE.FLASH_APP] };
@@ -865,6 +866,28 @@ export function spaceGames({ games, rows, memory, sending }) {
   const size = g => rows.reduce((n, r) => n + (counts(r) && g.vars.some(([name, type]) => r.name === name && r.type === type) ? r.size ?? 0 : 0), 0);
   return gamesOnCalculator(games ?? [], rows, { memory }).filter(g => g.file !== sending)
     .map(g => ({ ...g, size: size(g) })).sort((a, b) => b.size - a.size);
+}
+
+// TI's own apps that can make room, by listed name: the languages, and each
+// large app with what it is for. TI's site has every one of them to put back.
+// Not here: apps math classes use (PlySmlt2, Prob Sim), one a jailbreak needs
+// (Inequalz), and small ones.
+const TI_LANGUAGES = ['Deutsch', 'Español', 'Français', 'Nederlan', 'Portug', 'Svenska'];
+const TI_APPS = { CabriJr: 'geometry', CelSheet: 'spreadsheets', EasyData: 'lab sensors', Python: 'coding' };
+
+/**
+ * With no I/O: TI's own apps in a listing that a send refused for archive can
+ * name, as [{ names, use, size }]: the languages as one row first (no `use`),
+ * then each large app, the largest first.
+ */
+export function tiApps(rows) {
+  const here = (rows ?? []).filter(r => r.type === TYPE.FLASH_APP).map(r => ({ name: appName(r), size: r.size ?? 0 }));
+  const languages = here.filter(a => TI_LANGUAGES.includes(a.name));
+  const apps = here.filter(a => Object.hasOwn(TI_APPS, a.name)).sort((a, b) => b.size - a.size);
+  return [
+    ...(languages.length ? [{ names: languages.map(a => a.name), size: languages.reduce((n, a) => n + a.size, 0) }] : []),
+    ...apps.map(a => ({ names: [a.name], use: TI_APPS[a.name], size: a.size })),
+  ];
 }
 
 // After a send the calculator refused for space, a listed variable of the

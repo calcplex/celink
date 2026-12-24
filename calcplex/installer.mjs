@@ -1296,16 +1296,16 @@ const handoff = tabHandoff({
     lost('Another tab is using the calculator now. Close that tab.');
   },
 });
-// Once the jailbreak is in, a hidden tab closes its links (`resting`), so
-// another site's page can send games to the calculator. They open again when
+// Once the jailbreak is in, a hidden tab closes its links (`resting`) and says
+// it is done, so another page can send games to the calculator. They open again when
 // the student comes back; one that can't is as good as unplugged.
 let resting = [];
 function rest() {
   let working = state.busy;
-  if (!document.hidden || state.step < 3 || working || resting.length || !holds()) return;
-  resting = [transport.poisoned ? null : transport.link, playLink].filter(Boolean);
+  if (!document.hidden || state.step < 3 || working || resting.length) return;
+  resting = [transport.link?.opened && !transport.poisoned ? transport.link : null, playLink].filter(Boolean);
   resting.forEach(l => l.close().catch(() => {}));
-  handoff.held(false);
+  handoff.letGo();
 }
 function wake() {
   if (document.hidden || state.busy || !resting.length) return;
@@ -2212,7 +2212,7 @@ function appFresh() {
   for (const l of [transport.link, playLink]) if (l) l.close().catch(() => {});
   Object.assign(transport, { link: null, device: null, info: null, poisoned: false });
   playLink = null;
-  handoff.held(false);
+  handoff.letGo();
   Object.assign(state, {
     step: 0, info: null, picked: {}, screenFiles: [], pickedApp: null, gate: null, afterWork: null, v21: null, deadEnd: false, screen: '',
     jailbroken: false, marked: false, hookOn: false, homeConfirmed: false, quietTried: false, jbLooked: false, lastKeys: null,
@@ -2238,11 +2238,11 @@ function appClose({ release = false, send = false } = {}) {
     const closing = [transport.link, playLink].filter(Boolean).map(l => l.close().catch(() => {}));
     if (transport.link) transport.poisoned = true;
     playLink = null;
-    handoff.held(false);
-    if (tell) {
-      trackStep(send ? 'app_host_send' : 'app_host_back');
-      Promise.all(closing).then(() => document.dispatchEvent(new CustomEvent('cec-jailbroken', { detail: { send } })));
-    }
+    if (tell) trackStep(send ? 'app_host_send' : 'app_host_back');
+    Promise.all(closing).then(() => {
+      handoff.letGo();
+      if (tell) document.dispatchEvent(new CustomEvent('cec-jailbroken', { detail: { send } }));
+    });
     // The next open is told its game again, if any (CE Send's prompt or help button).
     forGame = null;
     forAgain = false;
@@ -2491,7 +2491,7 @@ function boot() {
   // Release the calculator on leaving, so the games hub in the same tab can open it.
   window.addEventListener('pagehide', () => {
     for (const l of [transport.link, playLink]) if (l) l.close().catch(() => {});
-    handoff.held(false);
+    handoff.letGo();
   });
   navigator.usb.addEventListener('disconnect', e => {
     if (e.device === transport.device && !transport.poisoned) {

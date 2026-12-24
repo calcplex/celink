@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import {
   sendGame, collectEntries, onceQuit, planInstall, checkSpace, library, unpackZip, crc32, gameEntries,
-  jailbreakTools, jailbreakState, shellLabel, inspect, identify, fixSizeWord, pickCalculator, JB_MARKER,
+  jailbreakTools, jailbreakState, shellLabel, inspect, identify, fixSizeWord, pickCalculator, tiApps, JB_MARKER,
 } from '../gamesend.mjs';
 import { refusedAt } from '../core.mjs';
 import { CELink, VPKT } from '../../celink.mjs';
@@ -235,6 +235,18 @@ test('undo: a send refused for room part way takes back what it put there, never
     assert.deepEqual([err.partial, err.removed], [there, []]);
     assert.equal(err.undone, there.length ? undefined : true, 'with every library there already, nothing had to go');
   }
+});
+
+test("tiApps: the languages as one row, then TI's large apps, the largest first", async () => {
+  const app = (name, n) => ({ name, type: TYPE.FLASH_APP, data: new Uint8Array(n), archived: true });
+  const { link } = await open({ vars: [app('CabriJr', 1025), app('Deutsch', 468), app('Español', 470), app('Inequalz', 441), app('Python', 5513), program('CelSheet', 90)] });
+  await link.ready();
+  assert.deepEqual(tiApps(await link.list()), [
+    { names: ['Deutsch', 'Español'], size: 938 },
+    { names: ['Python'], use: 'coding', size: 5513 },
+    { names: ['CabriJr'], use: 'geometry', size: 1025 },
+  ]);
+  assert.deepEqual(tiApps(undefined), []);
 });
 
 test('onceQuit: a send refused while a program runs is asked again until it is quit', async () => {

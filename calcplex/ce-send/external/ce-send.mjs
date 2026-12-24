@@ -41,7 +41,7 @@
 // words painted first here, so nothing pops in when this loads; where
 // this would not mount, <html> is ce-nosend and the panel shows a one-line note.
 import {
-  PROGRAMS, sendGame, collectEntries, checkSpace, planInstall, deleteGame, freeRamAgain, isAssembly, inspect, jailbreakState, onceQuit, shellLabel, listedOnCalculator, planDelete, readyEach, spaceGames, startRoute,
+  PROGRAMS, sendGame, collectEntries, checkSpace, planInstall, deleteGame, freeRamAgain, isAssembly, inspect, jailbreakState, onceQuit, shellLabel, listedOnCalculator, planDelete, readyEach, spaceGames, tiApps, hasPythonApp, startRoute,
   unpackZip, pickCalculator, keepOwned, ownedAfterFailedSend, ownedAfterDelete, CLEAN_RAM, ARCHIVE_RUN_OS, osFloor, osFloorText,
 } from '../gamesend.mjs';
 import {
@@ -49,7 +49,7 @@ import {
   jbPromptChoice, keyHelpHtml, mountKeyHelp, outOfSpace, presenceTracker, refusedAt, isChromeOS, isWindows, linkDead, pageErrorText, refusal, spaceListChange,
   startHelpAnswer, startHelpChoices, startHelpShown, startHint, prgmHint, startReporter, track, trackConnectFail, withKeyHelp, findHelpAnswer, findHelpShown,
   rateParams, ratedNote, ratedStars, rememberRating, rememberSend, sentAgo, evoAddress, evoHtml, evoText, isEvoDevice,
-  openDetail, openHeld, AWAY_MS, tabHandoff, TAB_BUSY_TEXT, joinLabels, partsOf, baseOf, needsAsm, sendOutcome, stallLog, stallText, stallDetail, modal,
+  openDetail, openHeld, tabLink, TAB_BUSY_TEXT, joinLabels, partsOf, baseOf, needsAsm, sendOutcome, stallLog, stallText, stallDetail, modal,
   familyPage, keyNames, trackModel,
 } from '../core.mjs';
 import { CELink } from '../../../celink.mjs';
@@ -367,99 +367,38 @@ let lastConnectFail = null;
 // (`handoff`); `parkedFor` is who took it: 'installer' or 'page'.
 let parked = false, wentToInstaller = false, parkedFor = '';
 const listeners = new Set();
-// Only one tab can hold the calculator. A Connect click asks this site's other
-// tabs to let it go first; one that is sending or deleting keeps it, and the
-// click says to wait. This tab lets it go the same way: never mid-job, and
-// then it parks.
-const handoff = tabHandoff({
-  holding: () => !!link,
+// The link among this site's tabs and while this tab is hidden (core's
+// tabLink): never let go mid-job, and never opened by a hidden tab.
+const handoff = tabLink({
+  page: () => page,
+  link: () => link,
+  forget: () => {
+    link = null;
+    calc = null;
+  },
   busy: () => busy,
+  parked: () => parkedFor,
   park: who => {
-    parked = true;
+    parked = !!who;
     parkedFor = who;
     changed();
   },
-  release: async () => {
-    const l = link;
-    link = null;
-    calc = null;
-    if (l) await l.close().catch(() => {});
+  waiting: on => {
+    connecting = on;
     changed();
   },
+  connect: () => connect(() => {}, { quiet: true }),
+  refresh: () => refreshPresent(),
+  list: l => inspect(l, { family: FAMILY }),
+  listed: now => Object.assign(calc, now, { owned: keepOwned(calc.owned, now.rows) }),
+  note: err => stalls.note(err),
+  back: () => announceContents({ fresh: false }),
+  changed: () => changed(),
 });
 const changed = () => {
-  handoff.held(!!link && !asleep());
-  if (document.hidden) setTimeout(rest, AWAY_MS);
+  handoff.tell();
   listeners.forEach(f => f());
 };
-
-// While this tab is hidden and no job runs, nobody is using the calculator
-// here, so its link is closed (`resting`) and another site's page or TI
-// Connect CE can open it. The page keeps what it shows, and opens the link
-// again when the student comes back.
-let resting = null, closing = null, waking = null;
-const asleep = () => !!link && resting === link;
-// A connect on our own to try when the student comes back: the tab was hidden,
-// or something else had the calculator.
-let comeBack = false;
-function rest({ leaving = false } = {}) {
-  if (!link || asleep() || busy || connecting || !(leaving || document.hidden)) return;
-  resting = link;
-  closing = link.close().catch(() => {});
-  handoff.held(false);
-}
-
-// Opens the resting link again. What is on the calculator may have changed
-// meanwhile, so it is read again, into the same `calc`. One that is running a
-// game does not answer: the link is kept, with what the page knew.
-const wake = () => (waking ??= reopen(resting).finally(() => { waking = null; }));
-async function reopen(l) {
-  let silent = null;
-  try {
-    await capped(closing, 1000).catch(() => {}); // a page kept for Back may never hear that it closed
-    await openHeld(l);
-    const now = await inspect(l, { family: FAMILY }).catch(async err => {
-      if (link !== l || (err?.code !== 'TIMEOUT' && err?.code !== 'CALC_ERROR')) throw err;
-      silent = stalls.note(err);
-      if (!l.opened) await l.open();
-    });
-    if (link !== l) throw refusal('CANCELLED', 'Another tab took the calculator.');
-    if (now) Object.assign(calc, now, { owned: keepOwned(calc.owned, now.rows) });
-    resting = null;
-    track('ce_link_back', { page, outcome: 'back', ...(silent && { reason: failReason(silent) }) });
-  } catch (err) {
-    resting = null;
-    await l.close().catch(() => {});
-    if (link !== l) return;
-    link = null;
-    calc = null;
-    const detail = openDetail(err);
-    comeBack = detail === 'claim_network';
-    track('ce_link_back', { page, outcome: 'lost', reason: failReason(err), ...(detail && { open_detail: detail }) });
-  }
-}
-
-async function back() {
-  if (document.hidden || busy || connecting) return;
-  if (asleep()) {
-    connecting = true;
-    changed();
-    await wake();
-    connecting = false;
-    changed();
-    await announceContents({ fresh: false });
-  } else if (comeBack) {
-    comeBack = false;
-    await refreshPresent();
-  }
-}
-// A moment later, so a click that brought the window forward lands first.
-const cameBack = () => setTimeout(back, 300);
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) setTimeout(rest, AWAY_MS);
-  else cameBack();
-});
-window.addEventListener('focus', cameBack);
 
 async function refreshPresent() {
   if (HELD_BACK) return;
@@ -469,25 +408,13 @@ async function refreshPresent() {
   } catch {
     present = false;
   }
-  if (document.hidden) {
-    comeBack = true;
-    changed();
-    return;
-  }
-  // Never while another tab of this site holds it: that tab keeps it.
-  const free = () => present && !link && !busy && !connecting && !parked;
-  if (free() && !(await handoff.othersHold()) && free()) {
-    connecting = true;
-    changed();
-    try { await connect(() => {}, { quiet: true }); } catch { /* leaves the Connect button */ }
-    connecting = false;
-  }
+  if (present) await handoff.look();
   changed();
 }
 
 // `quiet` is the automatic connect on load: no ce_connect_fail event.
 async function connect(say, { quiet = false } = {}) {
-  if (asleep()) await wake();
+  if (handoff.asleep()) await handoff.wake();
   if (link) return calc;
   if (!quiet) {
     parked = false;
@@ -509,7 +436,7 @@ async function connect(say, { quiet = false } = {}) {
     if (l) await l.close().catch(() => {});
     calc = null;
     stalls.note(err, { connecting: true });
-    comeBack = openDetail(err) === 'claim_network';
+    handoff.failed(err);
     if (err && typeof err === 'object') connectFails.add(err);
     if (!quiet) lastConnectFail = err;
     // The picked device, when there was one: a calculator that is not a CE
@@ -592,11 +519,6 @@ if (navigator.usb?.addEventListener) {
     else refreshPresent();
   });
 }
-window.addEventListener('pagehide', () => {
-  rest({ leaving: true });
-  if (link) link.close().catch(() => {});
-  handoff.held(false);
-});
 if (INSTALLER_TARGET) {
   document.addEventListener('click', e => {
     const a = e.target.closest?.('a[href]');
@@ -899,6 +821,8 @@ async function refreshRows() {
     if (calc) {
       calc.owned = keepOwned(calc.owned, rows);
       calc.rows = rows;
+      calc.pythonApp = hasPythonApp(rows);
+      countAppsGone();
     }
   } catch (err) {
     // A silent listing here shows nothing, but the next connect's words count it.
@@ -1097,11 +1021,19 @@ const spaceRows = space => (calc && calc === space.calc
   ? spaceGames({ games: space.games, rows: calc.rows, memory: space.memory, sending: space.sending })
   : []);
 
-function spaceRowsHtml(here) {
-  if (!here.length) return '';
+// Under the games: TI's own apps on it, which only the student deletes, on the
+// calculator. They take archive alone, so a RAM refusal has none.
+const spaceApps = space => (calc && calc === space.calc && space.memory !== 'ram' ? tiApps(calc.rows) : []);
+const appsSize = rows => tiApps(rows).reduce((n, a) => n + a.size, 0);
+
+const kbHtml = size => `<small>${Math.ceil(size / 1024).toLocaleString('en-US')}&nbsp;KB</small>`;
+
+function spaceRowsHtml(space) {
   const off = busy || !(link && calc) ? ' disabled' : '';
-  const rows = here.map(g => `<li><span>${esc(g.label)} <small>${Math.ceil(g.size / 1024).toLocaleString('en-US')}&nbsp;KB</small></span> <button type="button" class="ce-space-del" aria-label="Delete ${esc(g.label)}"${off}>Delete</button></li>`);
-  return `<p class="ce-space-q">Games from this site on your calculator:</p><ul class="ce-space">${rows.join('')}</ul>`;
+  const games = spaceRows(space).map(g => `<li><span>${esc(g.label)} ${kbHtml(g.size)}</span> <button type="button" class="ce-space-del" aria-label="Delete ${esc(g.label)}"${off}>Delete</button></li>`);
+  const apps = spaceApps(space).map(a => `<li><span>${esc(a.use ? `${a.names[0]} (${a.use})` : `Languages: ${a.names.join(', ')}`)} ${kbHtml(a.size)}</span></li>`);
+  return (games.length ? `<p class="ce-space-q">Games from this site on your calculator:</p><ul class="ce-space">${games.join('')}</ul>` : '')
+    + (apps.length ? `<p class="ce-space-q">TI's apps on your calculator:</p><ul class="ce-space">${apps.join('')}</ul><p>${APPS_DELETE_TEXT}</p>` : '');
 }
 
 // Every out-of-space list on the page. A listener keeps each one on its
@@ -1109,7 +1041,18 @@ function spaceRowsHtml(here) {
 // on the page redraws it, and another calculator takes it away.
 const spaceLists = new Set();
 
-function wireSpaceRows(entry, here) {
+const APPS_DELETE_TEXT = "Delete any you don't use: 2nd, +, 2, alpha, math, arrow to it, del, 2. TI's site has them if you want one back.";
+// The bytes of TI's apps a list last named: a later listing with fewer means
+// the student deleted some, counted once as ce_delete `by_hand`.
+let appsNamed = 0;
+function countAppsGone() {
+  const now = appsSize(calc.rows);
+  if (now < appsNamed) track('ce_delete', { game: 'TI apps', page, route: calc.route, outcome: 'by_hand', freed_kb: Math.ceil((appsNamed - now) / 1024) });
+  appsNamed = Math.min(appsNamed, now);
+}
+
+function wireSpaceRows(entry) {
+  const here = spaceRows(entry.space);
   entry.el.querySelectorAll('.ce-space-del').forEach((b, i) => {
     const { say, show } = entry.space;
     b.onclick = () => removeGame({ file: here[i].file, label: here[i].label, say, show, space: entry.space });
@@ -1117,34 +1060,35 @@ function wireSpaceRows(entry, here) {
 }
 
 function spaceList(space) {
-  const here = spaceRows(space);
-  if (!here.length) return { html: '', wire() {} };
+  const html = spaceRowsHtml(space);
+  if (!html) return { html, wire() {} };
+  if (spaceApps(space).length) appsNamed = appsSize(calc.rows);
   return {
-    html: `<div class="ce-space-list">${spaceRowsHtml(here)}</div>`,
+    html: `<div class="ce-space-list">${html}</div>`,
     wire(box) {
       const el = box.querySelector('.ce-space-list');
       if (!el) return;
       const entry = { el, space, rows: calc?.rows };
-      wireSpaceRows(entry, here);
+      wireSpaceRows(entry);
       spaceLists.add(entry);
     },
   };
 }
 
-// A list whose last game left goes with its heading, as after its own last Delete.
+// A list with nothing left to name goes with its headings.
 function followSpaceLists() {
   for (const entry of spaceLists) {
     const change = entry.el.isConnected ? spaceListChange({ refusedBy: entry.space.calc, calc, rows: entry.rows }) : 'gone';
-    const here = change === 'redraw' ? spaceRows(entry.space) : null;
-    if (change === 'gone' || change === 'drop' || here?.length === 0) {
+    const html = change === 'redraw' ? spaceRowsHtml(entry.space) : null;
+    if (change === 'gone' || change === 'drop' || html === '') {
       entry.el.remove();
       spaceLists.delete(entry);
       continue;
     }
-    if (here) {
+    if (html) {
       entry.rows = calc.rows;
-      entry.el.innerHTML = spaceRowsHtml(here);
-      wireSpaceRows(entry, here);
+      entry.el.innerHTML = html;
+      wireSpaceRows(entry);
     }
     entry.el.querySelectorAll('.ce-space-del').forEach(b => { b.disabled = busy || !(link && calc); });
   }
@@ -1163,7 +1107,7 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
   // games list; without the list, the game's own files only.
   const saves = (await capped(loadGames(), 5000).catch(() => null))?.find(g => g.file === file)?.saves ?? [];
   if (await askDelete(label) !== 'delete') return;
-  if (asleep()) await wake();
+  if (handoff.asleep()) await handoff.wake();
   if (busy) return;
   if (space && calc && calc !== space.calc) return;
   // After a delete from the out-of-space list: how much room the refused game
