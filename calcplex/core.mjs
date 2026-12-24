@@ -959,9 +959,12 @@ export function tabHandoff({ who = 'page', holding, busy, release, park = () => 
  * e.g. `send_rts`, or `ready_mode_before_send` when the ready step before a
  * send was refused. Nothing for any other error. Where a refusal happens
  * tells causes apart: 0x0036 at send_rts or delete_delete is a program
- * running on the calculator.
+ * running on the calculator. For a send with no room in the archive, how
+ * short it was: `room_spare` when only the room kept beyond the files is
+ * missing, else room_100 and room_300 (KB at most) or room_more.
  */
 export function refusedAt(err) {
+  if (err?.code === 'NO_ARCHIVE_SPACE') return { at: err.spare ? 'room_spare' : `room_${[100, 300].find(kb => err.needKB <= kb) ?? 'more'}` };
   if (err?.code !== 'CALC_ERROR' || !err.op || !err.step) return {};
   return { at: `${err.op}_${err.step}${err.readying ? `_before_${err.readying}` : ''}` };
 }

@@ -7,7 +7,7 @@
 import { NAMED, NO_CERT_NAME, compatibility, digest, familyCE, isCE, isEvoDevice, launchesArchived, programRunning, refusal, unnamedCE } from './core.mjs';
 import { CELink } from '../celink.mjs';
 import { parseFile, TYPE } from '../tifiles.mjs';
-import { ARCHIVE_MARGIN, archiveRoom } from './archroom.mjs';
+import { ARCHIVE_MARGIN, archiveRoom, entryBytes, sectorFit } from './archroom.mjs';
 
 export const PROGRAMS = [TYPE.PROGRAM, TYPE.PROTECTED_PROGRAM];
 const SIZE_WORD = [...PROGRAMS, TYPE.APPVAR, TYPE.TEMP_PROGRAM];
@@ -393,6 +393,19 @@ export function ramToStart(entries, launchRam = null) {
 // where a program runs only from RAM, with nothing else in RAM.
 export const CLEAN_RAM = 152800;
 
+// A game sent again when there is no room beside its old copy: whether that
+// copy's room will do. `old` is the game's own archived variables (never a
+// library: other games need it). Only when, with them gone, a whole sector is
+// still spare after every file, since the free figure counts sector tails no
+// file fits in (archroom's sectorFit).
+function roomInOldCopy({ steps, rows, archiveFree, old, freed }) {
+  const bytes = r => entryBytes(r.size ?? 0, r.name.length);
+  const archived = rows.filter(r => r.archived && r.type !== TYPE.FLASH_APP && !old.includes(r)).map(bytes);
+  const sending = steps.filter(s => s.archived).map(s => entryBytes(s.entry.data.length, s.entry.name.length));
+  const { sectors, used } = sectorFit(archived, sending, archiveFree + freed);
+  return used < sectors - 1;
+}
+
 /**
  * With no I/O: what to delete and send, and whether it fits. `rows` is the
  * calculator's listing; `archive` is 'file' (each variable where its file
@@ -412,14 +425,20 @@ export function planInstall(entries, { rows, ramFree = null, archiveFree = null,
     return { entry: e, archived, remove, reason: remove.length ? 'replace' : 'new' };
   });
   // RAM freed by a delete is back at once, but the delete runs only just
-  // before its own file, so RAM is a running balance in send order. Freed
-  // archive may not come back until a garbage collection, so it is not counted.
-  let ramNeed = 0, ramBack = 0, balance = ramFree ?? 0, low = balance;
-  const arcSizes = [];
+  // before its own file, so RAM is a running balance in send order.
+  let ramNeed = 0, ramBack = 0, balance = ramFree ?? 0, low = balance, arcBack = 0;
+  const arcSizes = [], old = [];
   for (const s of steps) {
     for (const r of s.remove) {
-      if (r.archived || r.size == null) continue;
+      if (r.size == null) continue;
       const freed = r.size + r.name.length + 9;
+      if (r.archived) {
+        if (!library(s.entry)) {
+          arcBack += freed;
+          old.push(r);
+        }
+        continue;
+      }
       ramBack += freed;
       balance += freed;
     }
@@ -432,7 +451,12 @@ export function planInstall(entries, { rows, ramFree = null, archiveFree = null,
       low = Math.min(low, balance);
     }
   }
-  const { need: arcNeed, reserve: arcReserve } = archiveRoom(arcSizes);
+  const { need, reserve: arcReserve } = archiveRoom(arcSizes);
+  // `clearFirst`: the old copy, deleted before the first file so the calculator
+  // collects all its room at once.
+  const clearFirst = archiveFree != null && need + arcReserve > archiveFree && old.length > 0
+    && roomInOldCopy({ steps, rows, archiveFree, old, freed: arcBack }) ? old : [];
+  const arcNeed = clearFirst.length ? Math.max(0, need - arcBack) : need;
   const space = { ramNeed, arcNeed, arcReserve, ramBack, ramFree, archiveFree, ramShort: ramFree == null ? 0 : Math.max(0, -low) };
   const warnings = [];
   const start = ramToStart(entries, launchRam);
@@ -443,7 +467,7 @@ export function planInstall(entries, { rows, ramFree = null, archiveFree = null,
   let target = start?.bytes;
   if (archive === 'programs-ram' && start?.starts) {
     const room = CLEAN_RAM - ramNeed;
-    if (start.starts > room) return { steps, space, warnings: [{ code: 'NEEDS_NEWER_OS' }] };
+    if (start.starts > room) return { steps, space, warnings: [{ code: 'NEEDS_NEWER_OS' }], clearFirst };
     if (target > room) target = start.starts;
   }
   if (ramFree != null && start && balance < target) {
@@ -452,7 +476,7 @@ export function planInstall(entries, { rows, ramFree = null, archiveFree = null,
       shortKB: kb(target - balance), measured: start.measured,
     });
   }
-  return { steps, space, warnings };
+  return { steps, space, warnings, clearFirst };
 }
 
 // The first OS that runs a program from archive (OS 5.2 and earlier copy it
@@ -477,19 +501,18 @@ export const osFloorText = floor => `This game needs OS ${floor} or newer.`;
 /**
  * Refuse a plan that does not fit, naming how much to free. `what` names what
  * was being sent. `least`: the plan is a game's smallest install (its required
- * files, every optional part left out), so the words say so and name the
- * archive to free for it; a string names what that install holds ('the first
- * world', say), true says only that it is the smallest.
+ * files, every optional part left out); a string names what that install holds
+ * ('the first world', say) and the words say it. An archive refusal carries
+ * `arcRoom`, the free archive it asks for, and `spare`: the files alone would
+ * go in, and only the room kept beyond them is missing.
  */
 export function checkSpace({ space }, { what = 'this game', least = null } = {}) {
   const { ramNeed, arcNeed, arcReserve = 0, ramFree, archiveFree, ramShort } = space;
   const arcRoom = arcNeed + arcReserve;
-  if (archiveFree != null && arcRoom > archiveFree && least) {
-    const lead = typeof least === 'string' ? `even with only ${least}, ${what} needs` : `even its smallest install needs`;
-    throw refusal('NO_ARCHIVE_SPACE', `Not enough room on the calculator: ${lead} ${kb(arcRoom)} KB of archive and there's ${Math.floor(archiveFree / 1024)} KB free. Delete about ${kb(arcRoom - archiveFree)} KB of programs you don't need (2nd, +, 2: Mem Management), then try again.`, { needKB: kb(arcRoom - archiveFree), least: true });
-  }
   if (archiveFree != null && arcRoom > archiveFree) {
-    throw refusal('NO_ARCHIVE_SPACE', `Not enough room on the calculator: ${what} needs ${kb(arcRoom)} KB of archive and there's ${Math.floor(archiveFree / 1024)} KB free. Delete a few programs you don't need (2nd, +, 2: Mem Management), then try again.`, { needKB: kb(arcRoom - archiveFree) });
+    const needKB = kb(arcRoom - archiveFree);
+    const lead = typeof least === 'string' ? `Not enough room on the calculator, even with only ${least}.` : `Not enough room on the calculator for ${what}.`;
+    throw refusal('NO_ARCHIVE_SPACE', `${lead} Delete about ${needKB} KB of programs or apps you don't need (2nd, +, 2: Mem Management), then try again.`, { needKB, arcRoom, spare: arcNeed <= archiveFree, ...(least ? { least: true } : {}) });
   }
   if (ramShort > 0) {
     throw refusal('NO_RAM_SPACE', `Not enough RAM on the calculator: this game needs ${kb(ramNeed)} KB and there's ${Math.floor(ramFree / 1024)} KB free. Delete or archive a few programs you don't need (2nd, +, 2: Mem Management), then try again.`, { needKB: kb(ramShort) });
@@ -644,14 +667,16 @@ export async function sendGame(openLink, files, { onProgress = null, onStep = nu
   let before = 0, sending = null, defrag = false;
   const busy = () => { defrag = true; onBusy?.(); };
   const sent = [], replaced = [], removed = new Set();
+  const remove = async r => {
+    onStep?.('delete', r.name);
+    await link.delete(r.name, r.type);
+    removed.add(r.name);
+  };
   try {
+    for (const r of plan.clearFirst) await remove(r);
     for (const s of plan.steps) {
       const e = s.entry;
-      for (const r of s.remove) {
-        onStep?.('delete', r.name);
-        await link.delete(r.name, r.type);
-        removed.add(r.name);
-      }
+      for (const r of s.remove) if (!plan.clearFirst.includes(r)) await remove(r);
       onStep?.('send', e.name);
       sending = s;
       await link.send(e, { archive: s.archived, onBusy: busy, onProgress: onProgress ? done => onProgress(before + done, total) : undefined });
@@ -691,6 +716,27 @@ export async function sendGame(openLink, files, { onProgress = null, onStep = nu
     r.addKB = await roomToAdd(link, todo.filter(e => library(e) || rest.has(e.name)), mode, plan);
   }
   return r;
+}
+
+/**
+ * A send or a delete that waits for the calculator to be free. While a
+ * program, an app or a graph being drawn is on its screen it refuses both,
+ * and the first refusal comes before anything has changed: then `waiting()`
+ * is called and `job` asked again every `everyMs`, until it is quit or
+ * `forMs` have passed. A refusal after something changed is thrown as it is.
+ */
+export async function onceQuit(job, { waiting = () => {}, forMs = 60000, everyMs = 2000 } = {}) {
+  const until = Date.now() + forMs;
+  for (;;) {
+    try {
+      return await job();
+    } catch (err) {
+      const changed = [err?.partial, err?.removed, err?.deleted].some(names => names?.length);
+      if (!programRunning(err) || changed || Date.now() >= until) throw err;
+    }
+    waiting();
+    await new Promise(r => setTimeout(r, everyMs));
+  }
 }
 
 /**
@@ -800,11 +846,15 @@ export function listedOnCalculator(games, file, rows) {
 /**
  * With no I/O: the games a send refused for space offers to delete. Those
  * of `games` on the calculator in the memory that ran out, never the game
- * being sent (`sending`, its file): the send replaces its own old copy, so
- * deleting it makes no room for it.
+ * being sent (`sending`, its file): the send replaces its own old copy, and
+ * planInstall counts that copy's room where it will do. Each with `size`, the
+ * bytes it holds in that memory, the largest first.
  */
 export function spaceGames({ games, rows, memory, sending }) {
-  return gamesOnCalculator(games ?? [], rows, { memory }).filter(g => g.file !== sending);
+  const counts = r => memory === 'any' || r.archived === (memory === 'archive');
+  const size = g => rows.reduce((n, r) => n + (counts(r) && g.vars.some(([name, type]) => r.name === name && r.type === type) ? r.size ?? 0 : 0), 0);
+  return gamesOnCalculator(games ?? [], rows, { memory }).filter(g => g.file !== sending)
+    .map(g => ({ ...g, size: size(g) })).sort((a, b) => b.size - a.size);
 }
 
 // After a send the calculator refused for space, a listed variable of the

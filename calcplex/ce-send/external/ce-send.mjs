@@ -41,7 +41,7 @@
 // words painted first here, so nothing pops in when this loads; where
 // this would not mount, <html> is ce-nosend and the panel shows a one-line note.
 import {
-  PROGRAMS, sendGame, collectEntries, checkSpace, planInstall, deleteGame, freeRamAgain, isAssembly, inspect, jailbreakState, shellLabel, listedOnCalculator, planDelete, readyEach, spaceGames, startRoute,
+  PROGRAMS, sendGame, collectEntries, checkSpace, planInstall, deleteGame, freeRamAgain, isAssembly, inspect, jailbreakState, onceQuit, shellLabel, listedOnCalculator, planDelete, readyEach, spaceGames, startRoute,
   unpackZip, pickCalculator, keepOwned, ownedAfterFailedSend, ownedAfterDelete, CLEAN_RAM, ARCHIVE_RUN_OS, osFloor, osFloorText,
 } from '../gamesend.mjs';
 import {
@@ -647,6 +647,8 @@ function statusKind() {
   return state === 'missing' || state === 'blocked' ? 'warn' : 'ok';
 }
 
+const quitText = then => `Your calculator is running a program or app. Quit it and we'll ${then}.`;
+
 // Everything a Send button does: connect if needed, check the jailbreak,
 // send. `say` shows progress and `show(html, kind)` the outcome. Nothing
 // starts while the page connects on its own.
@@ -708,12 +710,14 @@ async function run({ file, label, say, show }) {
     const sending = p => { pct = p; say(`Sending ${label} to your calculator… ${p}%`, p); };
     sending(0);
     const listed = await partsListed;
-    let r;
+    const measured = await launchRam;
+    const held = link;
+    let r, waited = false;
     try {
-      r = await sendGame(link, files, {
+      r = await onceQuit(() => sendGame(held, files, {
         verify: 'full',
         archive: archiveMode(page, main?.name),
-        launchRam: await launchRam,
+        launchRam: measured,
         parts: partsOf(listed, main?.name),
         // A game with parts that does not fit even without them is refused with its smallest install's figures.
         base: baseOf(listed, main?.name),
@@ -721,7 +725,10 @@ async function run({ file, label, say, show }) {
         // The calculator shows "Defragmenting..." meanwhile; the next progress replaces this.
         onBusy: () => say(DEFRAG_TEXT, pct),
         family: FAMILY,
-      });
+      }), { waiting: () => {
+        waited = true;
+        say(quitText(`send ${label}`));
+      } });
     } catch (err) {
       // A listing before or between the files that went silent; the link drops below.
       if (stalls.note(err)?.stalls) err.route ??= c.route;
@@ -736,7 +743,8 @@ async function run({ file, label, say, show }) {
       throw err;
     }
     // `retried: 1`: the space check passed only on a second read of the calculator.
-    track('ce_send_success', { game, outcome: sendOutcome(r), route: r.route, page, ...(r.rechecked ? { retried: 1 } : {}), ...(r.defrag ? { defrag: 1 } : {}) });
+    // `at: after_quit`: a running program held the send up until it was quit.
+    track('ce_send_success', { game, outcome: sendOutcome(r), route: r.route, page, ...(r.rechecked ? { retried: 1 } : {}), ...(r.defrag ? { defrag: 1 } : {}), ...(waited ? { at: 'after_quit' } : {}) });
     // A game that just arrived gets stars too; a vote on it carries the minutes since this send.
     if (!r.replaced.length) rememberSend('ce:' + file);
     if (deleteOn() || contentsWatched()) await refreshRows();
@@ -759,7 +767,7 @@ async function run({ file, label, say, show }) {
       || (deleteOn() && link && calc ? await gameOnCalculator(file, label, calc.rows, { fetchGame: page === 'game' }).catch(() => false) : false) === true;
     const text = fixHtml(err, page === 'game' ? 'game' : 'card', file) ?? `<p>${errorHtml(err)}${again ? ` ${SEND_AGAIN_HTML}` : ''}</p>${failDownload(file, err)}`;
     if (games) {
-      const list = spaceList({ memory, lastReason: failReason(err), sending: file, sendingLabel: label, games, calc: refusedBy, say, show });
+      const list = spaceList({ memory, lastReason: failReason(err), sending: file, sendingLabel: label, room: err.arcRoom, games, calc: refusedBy, say, show });
       list.wire(show(text + list.html, 'bad'));
     } else {
       show(text, 'bad');
@@ -1001,9 +1009,11 @@ const { html: feedbackHtml, watch: watchFeedback, failLinkHtml } = feedbackBox({
 
 // Under a send refused for space: this site's games on the calculator that
 // refused, in the memory that ran out (the build's games list against the
-// listing), each with Delete. Not the game being sent. No game there, no list.
-// `space`: { memory, lastReason, sending, sendingLabel, games, calc, say, show } of that box,
-// `calc` being the calculator that refused.
+// listing), each with its size and Delete, the largest first. Not the game
+// being sent. No game there, no list.
+// `space`: { memory, lastReason, sending, sendingLabel, room, games, calc, say, show } of that box,
+// `calc` being the calculator that refused and `room` the free archive the
+// send asks for.
 const spaceRows = space => (calc && calc === space.calc
   ? spaceGames({ games: space.games, rows: calc.rows, memory: space.memory, sending: space.sending })
   : []);
@@ -1011,7 +1021,7 @@ const spaceRows = space => (calc && calc === space.calc
 function spaceRowsHtml(here) {
   if (!here.length) return '';
   const off = busy || !(link && calc) ? ' disabled' : '';
-  const rows = here.map(g => `<li><span>${esc(g.label)}</span> <button type="button" class="ce-space-del" aria-label="Delete ${esc(g.label)}"${off}>Delete</button></li>`);
+  const rows = here.map(g => `<li><span>${esc(g.label)} <small>${Math.ceil(g.size / 1024).toLocaleString('en-US')}&nbsp;KB</small></span> <button type="button" class="ce-space-del" aria-label="Delete ${esc(g.label)}"${off}>Delete</button></li>`);
   return `<p class="ce-space-q">Games from this site on your calculator:</p><ul class="ce-space">${rows.join('')}</ul>`;
 }
 
@@ -1075,13 +1085,18 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
   const saves = (await capped(loadGames(), 5000).catch(() => null))?.find(g => g.file === file)?.saves ?? [];
   if (await askDelete(label) !== 'delete' || busy) return;
   if (space && calc && calc !== space.calc) return;
-  // After a delete from the out-of-space list, the refused game is one click
-  // away, named so it is not mistaken for the game just deleted.
-  const sendRefused = space?.sendingLabel
-    ? `<p class="ce-space-next"><button type="button" class="ce-send-again">Send ${esc(space.sendingLabel)}</button></p>` : '';
-  const outcome = (html, kind, why) => {
-    const list = space ? spaceList(space) : null;
-    const box = show(html + (why ? sendRefused + whyHtml() : '') + (list ? list.html : ''), kind);
+  // After a delete from the out-of-space list: how much room the refused game
+  // is still short, with the rest of the list, or a button that sends it, named
+  // so it is not mistaken for the game just deleted. `shortKB` null: not known,
+  // so both. A list delete needs no "Why?".
+  const next = shortKB => {
+    if (!space?.sendingLabel) return '';
+    if (shortKB > 0) return `<p>${esc(space.sendingLabel)} still needs about ${shortKB.toLocaleString('en-US')} KB more.${spaceRows(space).length ? '' : ' Delete more programs or apps (2nd, +, 2: Mem Management), then send it.'}</p>`;
+    return `<p class="ce-space-next"><button type="button" class="ce-send-again">Send ${esc(space.sendingLabel)}</button></p>`;
+  };
+  const outcome = (html, kind, why, shortKB = null) => {
+    const list = space && (shortKB == null || shortKB > 0) ? spaceList(space) : null;
+    const box = show(html + (why ? next(shortKB) + (space ? '' : whyHtml()) : '') + (list ? list.html : ''), kind);
     if (why) wireWhy(box, why);
     list?.wire(box);
   };
@@ -1102,7 +1117,9 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
     const files = await bundle(file, label);
     const main = collectEntries(files).filter(e => PROGRAMS.includes(e.type)).at(-1);
     if (main) game = main.name;
-    const r = await deleteGame(link, files, { keep: KEEP, saves });
+    const held = link;
+    const r = await onceQuit(() => deleteGame(held, files, { keep: KEEP, saves }), { waiting: () => say(quitText(`delete ${label}`)) });
+    const free = space?.room ? await readyEach(held).info().then(i => i.archiveFree, () => null) : null;
     // Both in one tick, so each card checks once: its presence follows `rows` and `owned`.
     if (calc) {
       calc.owned = ownedAfterDelete(calc.owned, r);
@@ -1112,7 +1129,7 @@ async function removeGame({ file, label, say, show, space = null, via = '' }) {
     say('');
     if (r.deleted.length) {
       track('ce_delete', withVia(deleteParams({ ...from, game, outcome: 'deleted', bytes: r.bytes })));
-      outcome(`<p>${esc(label)} was deleted from your calculator.</p>`, 'ok', { game, label, os, route, lastReason });
+      outcome(`<p>${esc(label)} was deleted from your calculator.</p>`, 'ok', { game, label, os, route, lastReason }, free == null ? null : Math.ceil((space.room - free) / 1024));
     } else {
       track('ce_delete', withVia(deleteParams({ ...from, game, outcome: 'nothing' })));
       outcome(`<p>${esc(label)} isn't on your calculator.</p>`, 'warn');

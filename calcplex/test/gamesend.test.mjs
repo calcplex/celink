@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
 import {
-  sendGame, collectEntries, planInstall, checkSpace, library, unpackZip, crc32, gameEntries,
+  sendGame, collectEntries, onceQuit, planInstall, checkSpace, library, unpackZip, crc32, gameEntries,
   jailbreakTools, jailbreakState, shellLabel, inspect, identify, fixSizeWord, pickCalculator, JB_MARKER,
 } from '../gamesend.mjs';
 import { refusedAt } from '../core.mjs';
@@ -199,8 +199,37 @@ test('a newer library on the calculator is overwritten with the game\'s own copy
 
 test('no archive space: refused with nothing deleted or sent', async () => {
   const { sim, link } = await open({ vars: [onCalc(entry(PUZZLE, 'PUZZLE'))], archiveFree: 5000 });
-  await assert.rejects(sendGame(link, [PUZZLE]), err => err.code === 'NO_ARCHIVE_SPACE' && /KB of archive/.test(err.message));
+  await assert.rejects(sendGame(link, [PUZZLE]), err => err.code === 'NO_ARCHIVE_SPACE' && /^Not enough room on the calculator for this game\. Delete about \d+ KB /.test(err.message));
   assert.equal(offered(sim) + deleted(sim), 0);
+});
+
+test('a game sent again: its archived old copy goes before the first file and makes room, each library only as it is replaced', async () => {
+  const todo = collectEntries([PUZZLE]).map(e => ({ ...onCalc(e), archived: true }));
+  const { arcNeed, arcReserve } = planInstall(collectEntries([PUZZLE]), { rows: [], archive: 'all' }).space;
+  const go = async vars => {
+    const { sim, link } = await open({ vars });
+    sim.archiveFree = arcNeed + arcReserve - 1000;
+    const steps = [];
+    const r = await sendGame(link, [PUZZLE], { archive: 'all', onStep: (step, name) => steps.push(`${step} ${name}`) }).catch(e => e);
+    return { r, steps };
+  };
+  assert.equal((await go([])).r.code, 'NO_ARCHIVE_SPACE');
+  const { r, steps } = await go(todo);
+  assert.equal(r.sent.length, todo.length);
+  assert.equal(steps[0], 'delete PUZZLE');
+  const lib = todo.find(v => v.name !== 'PUZZLE').name;
+  assert.equal(steps.indexOf(`delete ${lib}`) + 1, steps.indexOf(`send ${lib}`));
+});
+
+test('onceQuit: a send refused while a program runs is asked again until it is quit', async () => {
+  const { sim, link } = await open();
+  sim.running = true;
+  let asked = 0;
+  const r = await onceQuit(() => sendGame(link, [PUZZLE]), { everyMs: 5, waiting: () => { if (++asked === 3) sim.running = false; } });
+  assert.equal(asked, 3);
+  assert.ok(r.sent.includes('PUZZLE'));
+  const refused = Object.assign(new Error('refused'), { code: 'CALC_ERROR', calcError: 0x0036, partial: ['PUZZLE'] });
+  await assert.rejects(onceQuit(async () => { throw refused; }), e => e === refused, 'part way through, the refusal is thrown');
 });
 
 test('little RAM left to run the game: sent, with a warning', async () => {
@@ -453,8 +482,8 @@ test('checkSpace least: names the smallest install and how much to free', () => 
   assert.equal(err.code, 'NO_ARCHIVE_SPACE');
   assert.equal(err.least, true);
   assert.equal(err.needKB, need - 100);
-  assert.equal(err.message, `Not enough room on the calculator: even with only the first world, this game needs ${need} KB of archive and there's 100 KB free. Delete about ${need - 100} KB of programs you don't need (2nd, +, 2: Mem Management), then try again.`);
-  assert.match((() => { try { checkSpace(plan, { least: true }); } catch (e) { return e.message; } })(), /^Not enough room on the calculator: even its smallest install needs /);
+  assert.equal(err.message, `Not enough room on the calculator, even with only the first world. Delete about ${need - 100} KB of programs or apps you don't need (2nd, +, 2: Mem Management), then try again.`);
+  assert.match((() => { try { checkSpace(plan, { least: true }); } catch (e) { return e.message; } })(), /^Not enough room on the calculator for this game\. /);
 });
 
 // A game whose measured start figure cannot fit in an empty calculator's RAM
