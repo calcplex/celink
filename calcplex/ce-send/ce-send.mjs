@@ -206,7 +206,7 @@ function bundle(file, label) {
 }
 
 // The build's list of every hub game and its files, read the first time a
-// calculator connects with Delete on, or a send runs out of room. A failed
+// calculator connects with Delete on, a game is sent, or a send runs out of room. A failed
 // fetch is forgotten, so the next one tries again.
 let gamesList = null;
 function loadGames() {
@@ -263,6 +263,7 @@ const capped = (promise, ms) => new Promise((resolve, reject) => {
 // costs a message.
 const ramNow = () => capped(loadRam(), 5000).catch(() => ({}));
 const partsNow = () => capped(loadParts(), 5000).catch(() => ({}));
+const gamesNow = () => capped(loadGames(), 5000).catch(() => []);
 
 // Whether a download's game is on the calculator, by planDelete's
 // name-and-type rule: true, false, or 'half' when files the game cannot do
@@ -666,6 +667,7 @@ async function run({ file, label, say, show }) {
   changed();
   const launchRam = ramNow();
   const partsListed = partsNow();
+  const gamesListed = gamesNow();
   try {
     const c = await connect(say);
     say(`Getting ${label}…`);
@@ -700,6 +702,7 @@ async function run({ file, label, say, show }) {
     sending(0);
     const listed = await partsListed;
     const measured = await launchRam;
+    const { newSaves = [] } = (await gamesListed).find(g => g.file === file) ?? {};
     const held = link;
     let r, waited = false;
     try {
@@ -714,6 +717,7 @@ async function run({ file, label, say, show }) {
         // The calculator shows "Defragmenting..." meanwhile; the next progress replaces this.
         onBusy: () => say(DEFRAG_TEXT, pct),
         family: FAMILY,
+        newSaves,
         undo: true,
       }), { waiting: () => {
         waited = true;

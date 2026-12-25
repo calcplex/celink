@@ -6,7 +6,7 @@
 // words on screen; this module owns what goes over the cable.
 import { NAMED, NO_CERT_NAME, compatibility, digest, familyCE, isCE, isEvoDevice, launchesArchived, outOfSpace, programRunning, refusal, unnamedCE } from './core.mjs';
 import { CELink } from '../celink.mjs';
-import { parseFile, TYPE } from '../tifiles.mjs';
+import { makeEntry, parseFile, TYPE } from '../tifiles.mjs';
 import { ARCHIVE_MARGIN, archiveRoom, entryBytes, sectorFit } from './archroom.mjs';
 
 export const PROGRAMS = [TYPE.PROGRAM, TYPE.PROTECTED_PROGRAM];
@@ -520,6 +520,16 @@ export function checkSpace({ space }, { what = 'this game', least = null } = {})
   }
 }
 
+// `entries` with the empty saves the calculator has none of, before the first
+// program. Any variable the listing shows under a save's name, in RAM or in the
+// archive, is the player's and leaves that save out.
+function withSaves(entries, newSaves, rows) {
+  const saves = newSaves.map(([name, type, size]) => ({ ...makeEntry({ name, type, body: new Uint8Array(size), archived: true }), save: true }))
+    .filter(e => !rows.some(r => clash(r, e)));
+  const at = entries.findIndex(e => PROGRAMS.includes(e.type));
+  return at < 0 ? [...entries, ...saves] : [...entries.slice(0, at), ...saves, ...entries.slice(at)];
+}
+
 // A single read of the free-memory parameters can come back wrong (0 bytes
 // free on a calculator with plenty), so free RAM read as 0 is read again
 // after the listing before any planning (freeRamAgain: a second 0 is
@@ -533,11 +543,12 @@ export function checkSpace({ space }, { what = 'this game', least = null } = {})
 // files do not fit, with the required files' figures: under `what` when
 // given (a top-up), otherwise as the game's smallest install (`base` names
 // what it holds), so the refusal names the least archive to free, not the
-// whole game's. Also returns the parts left out.
-async function planThatFits(link, todo, calc, archive, launchRam, parts = [], { what = null, listed = null, base = null } = {}) {
+// whole game's. Also returns the parts left out. `newSaves` as sendGame takes
+// them, matched against the listing each plan is made from (withSaves).
+async function planThatFits(link, todo, calc, archive, launchRam, parts = [], { what = null, listed = null, base = null, newSaves = [] } = {}) {
   const plan = async ({ ramFree, archiveFree }, rows = null, entries = todo) => {
     rows ??= await link.list();
-    return { ...planInstall(entries, { rows, ramFree, archiveFree, archive, launchRam }), rows };
+    return { ...planInstall(withSaves(entries, newSaves, rows), { rows, ramFree, archiveFree, archive, launchRam }), rows };
   };
   const fits = p => {
     try {
@@ -637,6 +648,11 @@ async function roomToAdd(link, entries, archive, plan) {
  *                            refusal when not even they fit, which names their archive (the
  *                            least to free) instead of the whole game's
  *   family                   the rest of the TI-84 Plus CE family is taken too (identify)
+ *   newSaves                 [name, type, size] of each save the game must find on its first
+ *                            start: one the calculator has none of goes to archive as `size` zero
+ *                            bytes, the save the game itself would make, and one that is there is
+ *                            left alone. It counts for room and is taken back by `undo`, but it is
+ *                            not one of the game's files: no answer, error or byte count names it
  *   undo                     a send the calculator refuses for room part way deletes again what it
  *                            put there under names that held nothing before (a part it added
  *                            whole to a game already there stays)
@@ -652,7 +668,7 @@ async function roomToAdd(link, entries, archive, plan) {
  * the names deleted again leave `partial`, and `undone` is true once a new
  * listing shows none of them.
  */
-export async function sendGame(openLink, files, { onProgress = null, onStep = null, onBusy = null, verify = 'full', archive = 'file', launchRam = null, parts = [], base = null, family = false, undo = false } = {}) {
+export async function sendGame(openLink, files, { onProgress = null, onStep = null, onBusy = null, verify = 'full', archive = 'file', launchRam = null, parts = [], base = null, family = false, newSaves = [], undo = false } = {}) {
   const todo = collectEntries(files);
   const link = readyEach(openLink);
   const calc = await identify(link, { family });
@@ -667,12 +683,14 @@ export async function sendGame(openLink, files, { onProgress = null, onStep = nu
   const missing = partsToAdd(todo, parts, rows);
   const adding = missing ? new Set(missing.flatMap(part => part.names)) : null;
   const { plan, rechecked, leftOut } = missing
-    ? await planThatFits(link, todo.filter(e => library(e) || adding.has(e.name)), calc, mode, launchRam, missing.slice(1), { what: missing[0].label, listed: rows })
-    : await planThatFits(link, todo, calc, mode, launchRam, parts ?? [], { listed: rows, base });
-  const total = plan.steps.reduce((n, s) => n + s.entry.data.length, 0);
+    ? await planThatFits(link, todo.filter(e => library(e) || adding.has(e.name)), calc, mode, launchRam, missing.slice(1), { what: missing[0].label, listed: rows, newSaves })
+    : await planThatFits(link, todo, calc, mode, launchRam, parts ?? [], { listed: rows, base, newSaves });
+  const own = plan.steps.filter(s => !s.entry.save);
+  const total = own.reduce((n, s) => n + s.entry.data.length, 0);
   let before = 0, sending = null, defrag = false;
   const busy = () => { defrag = true; onBusy?.(); };
-  const sent = [], replaced = [], removed = new Set();
+  const landed = [], replaced = [], removed = new Set();
+  const sent = () => landed.filter(s => !s.entry.save).map(s => s.entry.name);
   const remove = async r => {
     onStep?.('delete', r.name);
     await link.delete(r.name, r.type);
@@ -685,23 +703,23 @@ export async function sendGame(openLink, files, { onProgress = null, onStep = nu
       for (const r of s.remove) if (!plan.clearFirst.includes(r)) await remove(r);
       onStep?.('send', e.name);
       sending = s;
-      await link.send(e, { archive: s.archived, onBusy: busy, onProgress: onProgress ? done => onProgress(before + done, total) : undefined });
+      await link.send(e, { archive: s.archived, onBusy: busy, onProgress: onProgress && !e.save ? done => onProgress(before + done, total) : undefined });
       sending = null;
-      before += e.data.length;
+      if (!e.save) before += e.data.length;
       removed.delete(e.name);
-      sent.push(e.name);
-      if (verify === 'full') {
+      landed.push(s);
+      if (verify === 'full' && !e.save) {
         onStep?.('verify', e.name);
         await readBack(link, e);
       }
       if (s.reason === 'replace') replaced.push(e.name);
     }
-    if (verify === 'size' && plan.steps.length) {
+    if (verify === 'size' && own.length) {
       onStep?.('verify', null);
-      await checkSizes(link, plan.steps.map(s => s.entry));
+      await checkSizes(link, own.map(s => s.entry));
     }
   } catch (err) {
-    err.partial = sent.slice();
+    err.partial = sent();
     err.removed = [...removed];
     if (defrag) err.defrag = true;
     if (sending && err?.code === 'CALC_ERROR') {
@@ -709,19 +727,19 @@ export async function sendGame(openLink, files, { onProgress = null, onStep = nu
       if (gone) err.emptied = [gone];
       if (undo && outOfSpace(err)) {
         // A part added whole to a game that was there works without the next one.
-        const whole = new Set((missing ?? []).filter(part => part.names.every(n => sent.includes(n))).flatMap(part => part.names));
-        await takeBack(link, plan.steps.slice(0, sent.length + 1).filter(s => !whole.has(s.entry.name)), err);
+        const whole = new Set((missing ?? []).filter(part => part.names.every(n => err.partial.includes(n))).flatMap(part => part.names));
+        await takeBack(link, landed.filter(s => !whole.has(s.entry.name)), sending, err);
       }
     }
     throw err;
   }
-  const archived = plan.steps.filter(s => s.archived).map(s => s.entry.name);
+  const archived = own.filter(s => s.archived).map(s => s.entry.name);
   const added = missing ? missing.filter(part => !leftOut.includes(part)).map(part => part.label) : [];
   // A send that only adds parts plans no program, so whether the game can
   // start on this OS at all is the whole game's answer.
   const warnings = missing && planInstall(todo, { rows: [], archive: mode, launchRam }).warnings.some(w => w.code === 'NEEDS_NEWER_OS')
     ? [{ code: 'NEEDS_NEWER_OS' }] : plan.warnings;
-  const r = { os: calc.os, route: calc.route, asm, sent, replaced, archived, warnings, bytes: total, rechecked, verify, added, leftOut: leftOut.map(part => part.label), defrag };
+  const r = { os: calc.os, route: calc.route, asm, sent: sent(), replaced, archived, warnings, bytes: total, rechecked, verify, added, leftOut: leftOut.map(part => part.label), defrag };
   if (leftOut.length) {
     const rest = new Set(leftOut.flatMap(part => part.names));
     r.addKB = await roomToAdd(link, todo.filter(e => library(e) || rest.has(e.name)), mode, plan);
@@ -909,17 +927,17 @@ async function dropEmpty(link, step, rowsBefore = []) {
   }
 }
 
-// After a refusal for room: of `steps` (what landed, then the one refused),
-// those that replaced nothing are deleted, the last first, so a cable pulled
-// here leaves what one pulled earlier in the send would. Never throws: the
-// refusal is what the page reports.
-async function takeBack(link, steps, err) {
-  const fresh = steps.filter(s => !s.remove.length).map(s => s.entry);
-  const landed = fresh.filter(e => err.partial.includes(e.name));
-  if (!landed.length) return;
+// After a refusal for room: of the steps that `landed`, those that replaced
+// nothing are deleted, the last first, so a cable pulled here leaves what one
+// pulled earlier in the send would. `refused` is the step after them. Never
+// throws: the refusal is what the page reports.
+async function takeBack(link, landed, refused, err) {
+  const fresh = [...landed, refused].filter(s => !s.remove.length).map(s => s.entry);
+  const back = fresh.filter(e => e !== refused.entry).reverse();
+  if (!back.length) return;
   try {
-    for (const e of landed.reverse()) {
-      await link.delete(e.name, e.type).catch(refused => { if (refused?.code !== 'CALC_ERROR') throw refused; });
+    for (const e of back) {
+      await link.delete(e.name, e.type).catch(why => { if (why?.code !== 'CALC_ERROR') throw why; });
     }
     const rows = await link.list();
     const left = fresh.filter(e => rows.some(r => sameVar(r, e))).map(e => e.name);
