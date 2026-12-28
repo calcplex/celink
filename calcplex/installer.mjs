@@ -518,7 +518,7 @@ const WINDOWS_OUTCOME_HTML = {
 const windowsKey = (err, reason) => (reason === 'open_failed' && openDetail(err) === 'open_security' ? 'open_security' : reason === 'no_device' && (state.screen === 'win_nodevice' || state.screen === 'win_install') ? 'no_device_again' : reason);
 // A TI-84 Evo shares TI's vendor id, so it shows in the device list.
 const EVO = '/ti84evo-jailbreak/';
-const EVO_OUTCOME_HTML = `<p>That's a TI-84 Evo. This jailbreak is only for the TI-84 Plus CE, and there is no jailbreak for the Evo yet. <a href="${EVO}">What your Evo can run</a></p>`;
+const EVO_OUTCOME_HTML = `<p>That's a TI-84 Evo. This jailbreak is only for the TI-84 Plus CE. <a href="${EVO}">Jailbreaking the TI-84 Evo</a></p>`;
 // A school Chromebook's policy can stop the device list from opening at all:
 // the browser then reports no device picked (no_device), or the list failed
 // to open (`picker`, set where the picker is called). Either way the
