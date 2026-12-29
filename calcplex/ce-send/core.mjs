@@ -722,8 +722,9 @@ export function platformName(nav) {
 //   page         ce_key_help, the first time a page shows the prgm key's picture: hub | game |
 //                math | installer; ce_delete and ce_delete_reason: hub | game | math;
 //                ce_rate: hub | game | math
-//   open_detail  ce_connect_fail: openDetail; ce_send_fail and a failed ce_delete, only for a
+//   open_detail  ce_connect_fail: openDetail; ce_send_fail and a failed ce_delete, for a
 //                stalled listing: stalled_list | stalled_list_again (stallDetail);
+//                ce_send_fail with reason other: what kind of error it was (failParams);
 //                ce_connect_fail other_model or wrong_model: the picked device's USB product id
 //                as four lower-case hex digits, e.g. e003 (notCEParams)
 //   evo_hw       ce_connect_fail other_model or wrong_model: the model the calculator named,
@@ -1487,22 +1488,32 @@ const OTHER_NAMES = {
 const CODE_WORD = /^[A-Z][A-Z0-9_]{1,23}$/;
 
 /**
+ * What kind of error `err` was, never its message: `code_<code>` for an error
+ * code (code_no_endpoints), else its name from OTHER_NAMES (type_error),
+ * other_error for any other name, and thrown for a value that is not an error
+ * object at all.
+ */
+function otherDetail(err) {
+  if (err === null || typeof err !== 'object') return 'thrown';
+  if (typeof err.code === 'string' && CODE_WORD.test(err.code)) return `code_${err.code.toLowerCase()}`;
+  return Object.hasOwn(OTHER_NAMES, err.name) ? OTHER_NAMES[err.name] : 'other_error';
+}
+
+/** A failed send's `reason`, and for `other` what kind of error it was (otherDetail). */
+export function failParams(err, reason = failReason(err)) {
+  return { reason, ...(reason === 'other' && { open_detail: otherDetail(err) }) };
+}
+
+/**
  * ce_connect_fail's `open_detail`: where a connect died. OPEN_FAILED gives
  * `<step>_<cause>` (a Chromebook policy block reads open_security, a held
  * interface claim_network); a TIMEOUT means the calculator never answered
- * (no_reply), or is a stalled listing (stallDetail).
- * An error whose reason is `other` gives what kind of error it was, never its
- * message: `code_<code>` for an error code (code_no_endpoints), else its name
- * from OTHER_NAMES (type_error), other_error for any other name, and thrown
- * for a value that is not an error object at all.
+ * (no_reply), or is a stalled listing (stallDetail). An error whose reason is
+ * `other` gives its kind (otherDetail).
  */
 export function openDetail(err) {
   if (err?.code === 'TIMEOUT') return stallDetail(err) ?? 'no_reply';
-  if (failReason(err) === 'other') {
-    if (err === null || typeof err !== 'object') return 'thrown';
-    if (typeof err.code === 'string' && CODE_WORD.test(err.code)) return `code_${err.code.toLowerCase()}`;
-    return Object.hasOwn(OTHER_NAMES, err.name) ? OTHER_NAMES[err.name] : 'other_error';
-  }
+  if (failReason(err) === 'other') return otherDetail(err);
   if (err?.code !== 'OPEN_FAILED') return undefined;
   const step = OPEN_STEPS.includes(err.step) ? err.step : 'other';
   const cause = Object.hasOwn(OPEN_CAUSES, err.cause?.name) ? OPEN_CAUSES[err.cause.name] : 'other';

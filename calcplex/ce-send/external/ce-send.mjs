@@ -45,7 +45,7 @@ import {
   unpackZip, pickCalculator, keepOwned, ownedAfterFailedSend, ownedAfterDelete, CLEAN_RAM, ARCHIVE_RUN_OS, osFloor, osFloorText,
 } from '../gamesend.mjs';
 import {
-  DELETE_REASONS, FIND_HELP_OPEN, PREVIEW_HOST, RATE_ASK_AT, RATE_STARS, SEND_AGAIN, archiveMode, asksSendAgain, calcParams, deleteParams, deleteReasonReporter, downloadParams, esc, failReason,
+  DELETE_REASONS, FIND_HELP_OPEN, PREVIEW_HOST, RATE_ASK_AT, RATE_STARS, SEND_AGAIN, archiveMode, asksSendAgain, calcParams, deleteParams, deleteReasonReporter, downloadParams, esc, failParams, failReason,
   jbPromptChoice, keyHelpHtml, mountKeyHelp, outOfSpace, presenceTracker, refusedAt, isChromeOS, isWindows, linkDead, pageErrorText, refusal, spaceListChange,
   startHelpAnswer, startHelpChoices, startHelpShown, startHint, prgmHint, startReporter, track, trackConnectFail, withKeyHelp, findHelpAnswer, findHelpShown,
   rateParams, ratedNote, ratedStars, rememberRating, rememberSend, sentAgo, evoAddress, evoHtml, evoText, isEvoDevice,
@@ -685,7 +685,7 @@ async function run({ file, label, say, show }) {
       files = await bundle(file, label);
       entries = collectEntries(files);
     } catch (err) {
-      track('ce_send_fail', { game: label.slice(0, 20), reason: failReason(err), page });
+      track('ce_send_fail', { game: label.slice(0, 20), ...failParams(err), page });
       throw err;
     }
     const asm = entries.some(isAssembly);
@@ -736,7 +736,7 @@ async function run({ file, label, say, show }) {
       // A listing before or between the files that went silent; the link drops below.
       if (stalls.note(err)?.stalls) err.route ??= c.route;
       const stall = stallDetail(err);
-      track('ce_send_fail', { game, reason: failReason(err), page, ...refusedAt(err), ...(err?.defrag ? { defrag: 1 } : {}), ...(stall ? { open_detail: stall } : {}) });
+      track('ce_send_fail', { game, ...failParams(err), page, ...refusedAt(err), ...(err?.defrag ? { defrag: 1 } : {}), ...(stall ? { open_detail: stall } : {}) });
       if (linkDead(err)) await drop();
       // A send that stopped part way may have left files, which Delete offers to remove.
       else if (deleteOn() || contentsWatched()) {

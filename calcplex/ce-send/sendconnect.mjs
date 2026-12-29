@@ -29,7 +29,7 @@ const WORDS = {
       lead: 'Install TI Connect CE, then connect again.',
       why: 'On Windows, your calculator only shows up in the list once TI Connect CE is installed.',
       steps: [
-        link => `${link('Download TI Connect CE from TI')} and run the installer. Already have it? Update it to the latest version.`,
+        link => `${link('Download TI Connect CE from TI')} (pick the EXE) and run the installer. Already have it? Update it to the latest version.`,
         () => "If TI Connect CE opens, close it. This page can't reach the calculator while it's open.",
         () => 'Unplug the calculator, plug it back in and turn it on.',
       ],
@@ -51,7 +51,7 @@ const WORDS = {
     winSecurity: {
       lead: "Windows won't let this page use the calculator yet.",
       steps: [
-        link => `${link('Download the latest TI Connect CE from TI')} and run the installer. Already on the latest? Uninstall it, then install it again.`,
+        link => `${link('Download the latest TI Connect CE from TI')} (pick the EXE) and run the installer. Already on the latest? Uninstall it, then install it again.`,
         () => 'If TI Connect CE opens, close it.',
         () => 'Unplug the calculator, then plug it back in.',
       ],
@@ -70,7 +70,7 @@ const WORDS = {
       lead: 'Calc not in the list? Get TI Connect CE first.',
       why: 'On Windows, your calc only shows up once TI Connect CE is installed.',
       steps: [
-        link => `${link('Get TI Connect CE from TI')} and install it. Already have it? Update it.`,
+        link => `${link('Get TI Connect CE from TI')} (the EXE one) and install it. Already have it? Update it.`,
         () => 'Close TI Connect CE if it opens.',
         () => 'Unplug your calc, plug it back in and turn it on.',
       ],
@@ -92,7 +92,7 @@ const WORDS = {
     winSecurity: {
       lead: "Windows won't let this page use your calc yet.",
       steps: [
-        link => `${link('Get the latest TI Connect CE from TI')} and install it, even if you have it.`,
+        link => `${link('Get the latest TI Connect CE from TI')} (the EXE one) and install it, even if you have it.`,
         () => 'Close TI Connect CE if it opens.',
         () => 'Unplug your calc and plug it back in.',
       ],

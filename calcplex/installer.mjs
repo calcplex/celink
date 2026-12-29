@@ -26,7 +26,7 @@ import { pickCalculator, sendGame } from './gamesend.mjs';
 import { hasPythonApp } from './gamesend.mjs';
 import {
   INEQUALZ_URL, LEAVE_SHELL_KEY, OFFICIAL, PREVIEW_HOST, ROUTES, RUNNING_TEXT, TICONNECT_URL, archiveMode, calcParams, compatibility, esc,
-  fetchOfficial, identifyOfficial, inequalzStatus, installerFailReason, installerReturn, isChromeOS, isWindows, keyHelpHtml, keyNames, linkDead, modelLabel, mountKeyHelp,
+  failParams, fetchOfficial, identifyOfficial, inequalzStatus, installerFailReason, installerReturn, isChromeOS, isWindows, keyHelpHtml, keyNames, linkDead, modelLabel, mountKeyHelp,
   needsAsm, officialFiles, openDetail, parseFlashApp, parseVariable, programRunning, refusal, refusalText, refusedAt, resumable, startHint,
   stepTracker, openHeld, AWAY_MS, tabHandoff, track, trackConnectFail, trackWith, unknownRefusal, unreadModel, TAB_BUSY_TEXT,
 } from './core.mjs';
@@ -249,7 +249,7 @@ async function tracked(game, send) {
     await send();
   } catch (err) {
     console.warn(`${game} failed:`, err?.code, err?.message);
-    track('ce_send_fail', { game, reason: installerFailReason(err), ...refusedAt(err) });
+    track('ce_send_fail', { game, ...failParams(err, installerFailReason(err)), ...refusedAt(err) });
     throw err;
   }
   track('ce_send_success', { game, retried: 0 });
@@ -1017,7 +1017,7 @@ function fetchHosted(files) {
     } catch (err) {
       const li = document.querySelector(`#cec-filelist li[data-file="${f.file}"]`);
       if (li) li.querySelector('.cec-state').textContent = 'pick it below';
-      track('ce_send_fail', { game: 'ARTIFICE_FETCH', reason: installerFailReason(err), ...refusedAt(err) });
+      track('ce_send_fail', { game: 'ARTIFICE_FETCH', ...failParams(err, installerFailReason(err)), ...refusedAt(err) });
       const fallback = $('#cec-fallback');
       if (fallback) fallback.hidden = false;
     }
@@ -1365,7 +1365,7 @@ async function sendGameTo(game) {
       playLink = null;
       syncPlayPicks();
     }
-    track('ce_send_fail', { game: game.name, reason: installerFailReason(err), ...refusedAt(err) });
+    track('ce_send_fail', { game: game.name, ...failParams(err, installerFailReason(err)), ...refusedAt(err) });
     throw err;
   }
 }
