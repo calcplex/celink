@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Copyright (C) 2026 CalcPlex. Part of celink: https://github.com/calcplex/celink
 //
-// Sending a game to a TI-84 Plus CE: every file of it, every time, libraries
-// first, after a space check, with each variable read back. The pages own the
-// words on screen; this module owns what goes over the cable.
+// Sending a game to a TI-84 Plus CE: every file of it, every time, but a C
+// library the calculator has a newer version of; libraries first, after a
+// space check, with each variable read back. The pages own the words on
+// screen; this module owns what goes over the cable.
 import { NAMED, NO_CERT_NAME, compatibility, digest, familyCE, isCE, isEvoDevice, launchesArchived, outOfSpace, programRunning, refusal, unnamedCE } from './core.mjs';
 import { CELink } from '../celink.mjs';
 import { makeEntry, parseFile, TYPE } from '../tifiles.mjs';
@@ -488,8 +489,7 @@ export const ARCHIVE_RUN_OS = '5.3';
  * The lowest OS a game (`entries`) can start on, '' for none: '5.3' when an
  * empty calculator on OS 5.2 or earlier leaves too little RAM beside it
  * (planInstall's NEEDS_NEWER_OS), else the `os` its RAM list row names (the
- * lowest version it is known to run on). Send refuses below it, and the
- * game's card and page say so (osFloorText), from this one function.
+ * lowest version it is known to run on). Send refuses below it (osFloorText).
  */
 export function osFloor(entries, launchRam = null) {
   if (planInstall(entries, { rows: [], archive: 'programs-ram', launchRam }).warnings.some(w => w.code === 'NEEDS_NEWER_OS')) return ARCHIVE_RUN_OS;
@@ -579,7 +579,7 @@ async function planThatFits(link, todo, calc, archive, launchRam, parts = [], { 
   };
   let free = calc, rows = listed;
   if (calc.ramFree === 0) {
-    rows = await link.list();
+    rows ??= await link.list();
     free = await freeRamAgain(link, calc);
   }
   try {
@@ -622,6 +622,27 @@ async function roomToAdd(link, entries, archive, plan) {
   return Math.max(0, kb(space.arcNeed + space.arcReserve - free));
 }
 
+// The names of the C libraries in `entries` the calculator has a newer version
+// of: a program there may need it (LibLoad stops one that asks for a later
+// version than it finds), and a game made for an older version runs with it.
+// Only a copy of another size is read; one the calculator refuses to read is
+// taken as not newer.
+async function newerLibraries(link, entries, rows) {
+  const newer = [];
+  for (const e of entries) {
+    const ours = library(e);
+    const row = ours && rows.find(r => sameVar(r, e));
+    if (row?.size == null || row.size === e.data.length) continue;
+    try {
+      const theirs = library(await link.receive(row.name, row.type));
+      if (theirs?.loader === ours.loader && theirs.version > ours.version) newer.push(e.name);
+    } catch (err) {
+      if (err?.code !== 'CALC_ERROR') throw err;
+    }
+  }
+  return newer;
+}
+
 /**
  * Send a game over an open link. `files` is the bytes of each of its files.
  *   onProgress(done, total)  bytes across every variable
@@ -656,8 +677,9 @@ async function roomToAdd(link, entries, archive, plan) {
  *   undo                     a send the calculator refuses for room part way deletes again what it
  *                            put there under names that held nothing before (a part it added
  *                            whole to a game already there stays)
- * Resolves { os, route, asm, sent, replaced, archived, warnings, bytes, rechecked, verify,
- * added, leftOut, addKB, defrag }: `added` the labels of the parts a send that only added parts
+ * Resolves { os, route, asm, sent, replaced, kept, archived, warnings, bytes, rechecked, verify,
+ * added, leftOut, addKB, defrag }: `kept` the libraries not sent because the calculator's are
+ * newer, `added` the labels of the parts a send that only added parts
  * sent (otherwise []), `leftOut` those of the parts not sent (none: []), and with any,
  * `addKB`, the archive to free before sending again adds them; `defrag` whether onBusy
  * was called (an error carries `defrag: true` too). A
@@ -669,17 +691,19 @@ async function roomToAdd(link, entries, archive, plan) {
  * listing shows none of them.
  */
 export async function sendGame(openLink, files, { onProgress = null, onStep = null, onBusy = null, verify = 'full', archive = 'file', launchRam = null, parts = [], base = null, family = false, newSaves = [], undo = false } = {}) {
-  const todo = collectEntries(files);
+  const all = collectEntries(files);
   const link = readyEach(openLink);
   const calc = await identify(link, { family });
-  const asm = todo.some(isAssembly);
+  const asm = all.some(isAssembly);
   if (asm && (calc.route === 'unsupported' || calc.route === 'unknown')) {
     throw refusal('NO_JAILBREAK', `There's no jailbreak for OS ${calc.os} yet, so this game can't run on it.`);
   }
   // 5.2 and earlier run a program only from RAM, so there every program goes to RAM.
   const mode = (archive === 'programs' || archive === 'programs+appvars') && !launchesArchived(calc.os) ? 'programs-ram' : archive;
+  const rows = await link.list();
+  const kept = await newerLibraries(link, all, rows);
+  const todo = all.filter(e => !kept.includes(e.name));
   // A game already there with parts missing gets only those, with the libraries.
-  const rows = parts?.length ? await link.list() : null;
   const missing = partsToAdd(todo, parts, rows);
   const adding = missing ? new Set(missing.flatMap(part => part.names)) : null;
   const { plan, rechecked, leftOut } = missing
@@ -739,7 +763,7 @@ export async function sendGame(openLink, files, { onProgress = null, onStep = nu
   // start on this OS at all is the whole game's answer.
   const warnings = missing && planInstall(todo, { rows: [], archive: mode, launchRam }).warnings.some(w => w.code === 'NEEDS_NEWER_OS')
     ? [{ code: 'NEEDS_NEWER_OS' }] : plan.warnings;
-  const r = { os: calc.os, route: calc.route, asm, sent: sent(), replaced, archived, warnings, bytes: total, rechecked, verify, added, leftOut: leftOut.map(part => part.label), defrag };
+  const r = { os: calc.os, route: calc.route, asm, sent: sent(), replaced, kept, archived, warnings, bytes: total, rechecked, verify, added, leftOut: leftOut.map(part => part.label), defrag };
   if (leftOut.length) {
     const rest = new Set(leftOut.flatMap(part => part.names));
     r.addKB = await roomToAdd(link, todo.filter(e => library(e) || rest.has(e.name)), mode, plan);

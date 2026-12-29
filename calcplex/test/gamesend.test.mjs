@@ -188,13 +188,58 @@ test('a second game sends its libraries again, over the first game\'s', async ()
   assert.ok(sim.get('PUZZLE', TYPE.PROTECTED_PROGRAM));
 });
 
-test('a newer library on the calculator is overwritten with the game\'s own copy', async () => {
+test('a newer library on the calculator stays and is not sent; the rest of the game goes', async () => {
+  const newer = [libVersion(entry(PUZZLE, 'GRAPHX'), 15), libVersion(entry(PUZZLE, 'LibLoad'), 42)];
+  const { sim, link } = await open({ vars: newer });
+  const progress = [];
+  const r = await sendGame(link, [PUZZLE], { onProgress: (done, total) => progress.push([done, total]) });
+  assert.deepEqual(r.kept, ['LibLoad', 'GRAPHX']);
+  assert.deepEqual(r.sent, ['FONTLIBC', 'KEYPADC', 'FILEIOC', 'PUZZLE']);
+  assert.deepEqual(r.replaced, []);
+  for (const e of newer) assert.deepEqual(sim.get(e.name, TYPE.APPVAR).data, e.data, e.name);
+  assert.deepEqual(progress.at(-1), [r.bytes, r.bytes]);
+  assert.equal(requested(sim), 2 + 4, 'the two libraries and four read-backs');
+  assert.deepEqual(sim.violations, []);
+});
+
+test('a library of the same version, an older one or a damaged one is replaced, and one of the same size is not even read', async () => {
   const graphx = entry(PUZZLE, 'GRAPHX');
-  const { sim, link } = await open({ vars: [libVersion(graphx, 15)] });
-  const r = await sendGame(link, [PUZZLE]);
-  assert.ok(r.replaced.includes('GRAPHX'));
-  assert.deepEqual(sim.get('GRAPHX', TYPE.APPVAR).data, graphx.data);
-  assert.equal(requested(sim), 6, 'the only reads are the six read-backs');
+  const damaged = libVersion(graphx, 15);
+  damaged.data[2] = 0;
+  for (const [what, there, reads] of [['same version', libVersion(graphx, 14), 1], ['older', libVersion(graphx, 13), 1], ['damaged', damaged, 1], ['same size', libVersion(graphx, 15, { grow: false }), 0]]) {
+    const { sim, link } = await open({ vars: [there] });
+    const r = await sendGame(link, [PUZZLE]);
+    assert.deepEqual([r.kept, r.replaced], [[], ['GRAPHX']], what);
+    assert.deepEqual(sim.get('GRAPHX', TYPE.APPVAR).data, graphx.data, what);
+    assert.equal(requested(sim), reads + 6, what);
+  }
+});
+
+test('a library the calculator refuses to read is replaced; a lost link while reading it ends the send with nothing changed', async () => {
+  const there = libVersion(entry(PUZZLE, 'GRAPHX'), 15);
+  const refused = await open({ vars: [there], refuse: { step: 'request', code: 0x0006, times: 1 } });
+  assert.deepEqual((await sendGame(refused.link, [PUZZLE])).replaced, ['GRAPHX']);
+  const lost = await open({ vars: [there] });
+  lost.link.receive = async () => { throw Object.assign(new Error('cable pulled'), { code: 'DISCONNECTED' }); };
+  await assert.rejects(sendGame(lost.link, [PUZZLE]), { code: 'DISCONNECTED' });
+  assert.equal(offered(lost.sim) + deleted(lost.sim), 0);
+});
+
+test('a library that stays takes no room: the send fits where it would not with it', async () => {
+  const there = libVersion(entry(PUZZLE, 'GRAPHX'), 15);
+  const todo = collectEntries([PUZZLE]);
+  const room = entries => {
+    const { space } = planInstall(entries, { rows: [], archiveFree: 0, archive: 'all' });
+    return space.arcNeed + space.arcReserve;
+  };
+  // The simulator takes the variables it starts with out of its free archive.
+  const free = room(todo.filter(e => e.name !== 'GRAPHX'));
+  assert.ok(free < room(todo));
+  const archiveFree = free + there.data.length + 100;
+  const { link } = await open({ vars: [there], archiveFree });
+  assert.deepEqual((await sendGame(link, [PUZZLE], { archive: 'all' })).kept, ['GRAPHX']);
+  const older = await open({ vars: [libVersion(there, 13)], archiveFree });
+  await assert.rejects(sendGame(older.link, [PUZZLE], { archive: 'all' }), { code: 'NO_ARCHIVE_SPACE' });
 });
 
 test('no archive space: refused with nothing deleted or sent', async () => {
