@@ -704,7 +704,7 @@ const connectButton = () => `
 
 const TI_LINK = text => `<a href="${TICONNECT_URL}" target="_blank" rel="noopener nofollow">${text}</a>`;
 const WIN_STEPS = [
-  `${TI_LINK('Download TI Connect CE from TI')} and run the installer. Already have it? Update it to the latest version.`,
+  `${TI_LINK('Download TI Connect CE from TI')} (pick the EXE) and run the installer. Already have it? Update it to the latest version.`,
   '<strong>If you open TI Connect CE, close it</strong> before you carry on. We can\'t reach the calculator while it\'s open.',
   'Unplug the calculator, plug it back in and turn it on.',
 ];
@@ -726,7 +726,7 @@ const WIN_FIX = {
     heading: 'Update TI Connect CE, then connect again',
     sub: "Windows won't let this page use the calculator yet.",
     steps: [
-      `${TI_LINK('Download the latest TI Connect CE from TI')} and run the installer. Already on the latest? Uninstall it, then install it again.`,
+      `${TI_LINK('Download the latest TI Connect CE from TI')} (pick the EXE) and run the installer. Already on the latest? Uninstall it, then install it again.`,
       '<strong>If TI Connect CE opens, close it.</strong> We can\'t reach the calculator while it\'s open.',
       'Unplug the calculator, then plug it back in.',
     ],
