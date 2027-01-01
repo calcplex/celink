@@ -1272,7 +1272,7 @@ export function resumable(steps) {
   };
 }
 
-const LINK_DEAD = [...LINK_LOST, 'LINK_CLOSED'];
+const LINK_DEAD = [...LINK_LOST, 'LINK_CLOSED', 'NOT_OPEN'];
 const FILE_CODES = ['BAD_FILE', 'BAD_ENTRY', 'BAD_NAME', 'UNSUPPORTED_TYPE'];
 // "Busy" and "go to the home screen": wait and retry, no need to reconnect.
 const CALC_BUSY = [0x0011, 0x0034];

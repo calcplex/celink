@@ -278,7 +278,7 @@ test('installerFailReason: the installer\'s own reasons, where they differ from 
 });
 
 test('linkDead: every code after which the link must be reopened', () => {
-  for (const code of ['TIMEOUT', 'USB_ERROR', 'DISCONNECTED', 'PROTOCOL', 'LINK_CLOSED']) assert.equal(linkDead({ code }), true, code);
+  for (const code of ['TIMEOUT', 'USB_ERROR', 'DISCONNECTED', 'PROTOCOL', 'LINK_CLOSED', 'NOT_OPEN']) assert.equal(linkDead({ code }), true, code);
   for (const code of ['CALC_ERROR', 'OPEN_FAILED', 'BAD_FILE']) assert.equal(linkDead({ code }), false, code);
   assert.equal(linkDead(null), false);
 });
@@ -317,7 +317,7 @@ test('openDetail: <step>_<cause> for OPEN_FAILED, no_reply for TIMEOUT, never br
 test('openDetail: an `other` failure says what kind of error it was, from a fixed list, never its text', () => {
   const kinds = [
     [new CELinkError('NO_ENDPOINTS', 'no bulk IN/OUT endpoints'), 'code_no_endpoints'],
-    [new CELinkError('NOT_OPEN', 'link is not open'), 'code_not_open'],
+    [new CELinkError('NOT_READY', 'link is not ready'), 'code_not_ready'],
     [{ code: 'BAD_HASH_X' }, 'code_bad_hash_x'],
     [new TypeError("Cannot read properties of undefined (reading 'transferIn')"), 'type_error'],
     [new RangeError('Offset is outside the bounds of the DataView'), 'range_error'],

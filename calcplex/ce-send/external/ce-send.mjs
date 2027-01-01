@@ -830,8 +830,7 @@ async function refreshRows() {
   } catch (err) {
     // A silent listing here shows nothing, but the next connect's words count it.
     stalls.note(err);
-    // NOT_OPEN: the link closed inside a send that threw something else.
-    if (linkDead(err) || err?.code === 'NOT_OPEN') await drop();
+    if (linkDead(err)) await drop();
     return;
   }
   await announceContents();
